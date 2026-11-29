@@ -9,13 +9,12 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: early (milestone 2)
-Works now: download setup; chat with streaming answers, pictures and text files; saved chats with rename, groups,
-fork and delete; two answers at a time with a queue; web access with HTTPS, users and anonymous visitors; a phone
-layout with swipe menus.
+## Status: early (milestone 3)
+Works now: download setup; chat with streaming answers, pictures and text files; chat management; web access with HTTPS
+and users; the assistant's file, command, web and download tools with permission questions; downloadable artifacts;
+chat compression.
 
-Not yet: the file and build agent, context compression, Dopplers Bakery and 3D Curtain tools, the artifact list,
-system tray. See [docs/SPEC.md](docs/SPEC.md).
+Not yet: Dopplers Bakery and 3D Curtain tools, system tray, new icons. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
@@ -70,6 +69,32 @@ the PC; only the app's own window can.
 - Behind a reverse proxy all visitors share one address, so the per-address limits and the lockout apply to all of them
   together.
 
+## The assistant on your PC
+In the app's own window (never over the web) the assistant can work on files and build software. Choose a folder with
+the **Project** button; file tools work only inside it.
+
+| Step | Permission |
+|---|---|
+| Read, list and search files in the project folder | free |
+| Create, edit, move files in the project folder | asked; you may allow all edits of one chat |
+| Delete (to the Recycle Bin) | always asked |
+| Run a command | always asked, with the exact command line |
+| Search the web, open a page, download a file | always asked; you see the request and the results, and choose the folder |
+| Use a program (compiler, build tool) | asked once; you can type where you have it (searched four folders deep) |
+
+- **A command you allow can do anything your Windows account can**, also outside the project folder and online. Read it
+  before you press Run. The app warns when a command looks like it reaches the internet, but it cannot recognise every one.
+- Allowed programs are listed in `DATA\tools.csv`; delete a line to take the permission back.
+- Web pages and files can contain text meant to mislead the model. The permission questions are your protection.
+- Web search uses DuckDuckGo's plain page (`search_url` in the settings); the site may refuse automated requests.
+- Web users and anonymous visitors only get chat, attachments and files the assistant saves for them to download.
+
+**Artifacts** are listed on the right. On the PC a click shows the file in Explorer (nothing is run from the list); in a
+browser it downloads it.
+
+**Long chats.** When a chat fills about 80 % of the model's memory, older messages are summarised for the model (also by
+the **Compress** button). You still see the whole chat. A summary loses detail, and writing it can take minutes.
+
 ## Folders
 ```
 DopplersLLMPlay.exe
@@ -88,6 +113,7 @@ Settings are in `DATA\settings.csv` (restart the app after editing it by hand), 
 2. Unpack the NuGet package [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26)
    (a `.nupkg` is a zip file) into `third_party\webview2\`.
 3. Run `build.bat`; the app is in `dist\`. Copy nothing else: the app downloads its engine itself.
+4. Checks of the assistant's tools: `build.bat --target agent_test`, then `build\agent_test.exe <empty folder>`.
 
 ## License
 Free for **personal use**; **enterprise / organizational use requires a paid license of US$100 per workstation** that

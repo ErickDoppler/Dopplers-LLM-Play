@@ -21,8 +21,15 @@ struct EngineInfo {
     double loadSeconds = 0;
 };
 
-struct Delta { std::string text, reasoning; int promptDone = -1, promptTotal = 0; };
-struct Reply { bool ok = false, cancelled = false; std::string error, finish; int promptTokens = 0, tokens = 0; double tokensPerSecond = 0; };
+struct Delta { std::string text, reasoning; bool tool = false; int promptDone = -1, promptTotal = 0; };
+struct ToolCall { std::string id, name, args; };
+struct Reply {
+    bool ok = false, cancelled = false;
+    std::string error, finish;
+    int promptTokens = 0, tokens = 0;
+    double tokensPerSecond = 0;
+    std::vector<ToolCall> calls;
+};
 
 class Engine {
 public:
@@ -38,7 +45,7 @@ public:
     bool waitReady(const std::atomic<bool>& cancel, std::string& err);   // starts the engine when needed
     EngineInfo info();
     // maxTokens: limit of the answer, 0 = none
-    Reply chat(const Json& messages, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+    Reply chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                const std::function<void(const Delta&)>& onDelta);
 private:
     struct Plan { std::string backend, device; int context = 0; };

@@ -132,7 +132,8 @@ std::string humanSize(unsigned long long n) {
     char b[32];
     if (n >= 1000000000ull) snprintf(b, sizeof b, "%.1f GB", n / 1e9);
     else if (n >= 1000000ull) snprintf(b, sizeof b, "%.0f MB", n / 1e6);
-    else snprintf(b, sizeof b, "%.0f KB", n / 1e3);
+    else if (n >= 1000) snprintf(b, sizeof b, "%.0f KB", n / 1e3);
+    else snprintf(b, sizeof b, "%llu B", n);
     return b;
 }
 std::string randomHex(int bytes) {
@@ -184,6 +185,45 @@ void log(const std::string& line) {
     if (!f) return;
     fprintf(f, "%s %s\r\n", timestamp().c_str(), line.c_str());
     fclose(f);
+}
+
+}  // namespace sys
+
+namespace sys {
+
+// length of the UTF-8 sequence starting at i, 0 when it is not valid
+static size_t utf8Len(const std::string& s, size_t i) {
+    const unsigned char c = (unsigned char)s[i];
+    if (c < 0x80) return 1;
+    const size_t n = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+    if (!n || i + n > s.size()) return 0;
+    for (size_t k = 1; k < n; k++) if (((unsigned char)s[i + k] & 0xC0) != 0x80) return 0;
+    const unsigned char d = (unsigned char)s[i + 1];
+    if ((c == 0xE0 && d < 0xA0) || (c == 0xED && d > 0x9F) || (c == 0xF0 && d < 0x90) || (c == 0xF4 && d > 0x8F)) return 0;
+    return n;
+}
+bool validUtf8(const std::string& s) {
+    for (size_t i = 0; i < s.size();) { const size_t n = utf8Len(s, i); if (!n) return false; i += n; }
+    return true;
+}
+std::string toUtf8(const std::string& s) {
+    std::string o; o.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const size_t n = utf8Len(s, i);
+        if (!n || s[i] == '\0') { o += '?'; i++; } else { o.append(s, i, n); i += n; }
+    }
+    return o;
+}
+bool unzip(const std::string& zip, const std::string& dest, std::string& err) {
+    makeDirs(dest);
+    wchar_t sysdir[MAX_PATH]; GetSystemDirectoryW(sysdir, MAX_PATH);
+    const std::string tar = narrow(sysdir) + "\tar.exe";     // ships with Windows 10 1803+
+    std::string out; unsigned long code = 1;
+    if (!runCapture(tar, "-xf \"" + zip + "\" -C \"" + dest + "\"", "", out, code, 600000)) {
+        err = "cannot run tar.exe (needs Windows 10 version 1803 or newer)"; return false;
+    }
+    if (code != 0) { err = "could not unpack " + fileName(zip); log("tar: " + out); return false; }
+    return true;
 }
 
 }  // namespace sys

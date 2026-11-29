@@ -36,4 +36,7 @@ std::string base64(const std::string& data);
 bool runCapture(const std::string& exe, const std::string& args, const std::string& cwd, std::string& out,
                 unsigned long& exitCode, unsigned long timeoutMs = 120000);
 void log(const std::string& line);           // appends to DATA\logs\app.log
+bool validUtf8(const std::string& s);
+std::string toUtf8(const std::string& s);    // replaces bytes that are not UTF-8
+bool unzip(const std::string& zip, const std::string& dest, std::string& err);   // with the tar.exe of Windows
 }

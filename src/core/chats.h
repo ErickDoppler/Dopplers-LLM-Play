@@ -1,6 +1,9 @@
-// Chat sessions and the answer queue (N at a time, others wait).
+// Chat sessions, the answer queue (N at a time, others wait), the agent loop and context compression.
 // An "owner" is "default", a web user name, or "~token" for an anonymous visitor.
 // Chats are stored as OUTPUT\<owner>\chats\<id>.json; anonymous chats live in memory only.
+// A stored answer holds "parts" (what the user sees: text and tool steps) and "trace" (what the model saw).
+// A compressed chat holds "summary" and "summaryUpto": messages before that index are replaced by the summary
+// when talking to the model; they stay in the file and on screen.
 #pragma once
 #include <atomic>
 #include <condition_variable>
@@ -12,21 +15,28 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "core/agent.h"
+#include "core/engine.h"
 #include "util/json.h"
 
 class Chats {
 public:
     static Chats& get();
-    void start();                                   // clears old anonymous files and starts the workers
+    void start();                                   // clears old anonymous files and starts the queue
     void shutdown();
     std::string create(const std::string& owner, const std::string& group = "");
-    Json list(const std::string& owner);            // [{id,title,group,updated,busy}] newest first
+    Json list(const std::string& owner);            // [{id,title,group,updated,busy,asking}] newest first
     Json groups(const std::string& owner);          // ["name", ...]
-    Json view(const std::string& owner, const std::string& id);   // {id,title,rev,messages:[...]} or null
+    // full = for the app's own window: includes the project folder
+    Json view(const std::string& owner, const std::string& id, bool full);
     long long rev(const std::string& owner, const std::string& id);
-    // files: paths relative to the owner's folder
+    // files: paths relative to the owner's folder. trusted: sent from the app's own window (agent tools).
     bool send(const std::string& owner, const std::string& id, const std::string& text,
-              const std::vector<std::string>& files, const std::string& reasoning, std::string& err);
+              const std::vector<std::string>& files, const std::string& reasoning, bool trusted, std::string& err);
+    bool compress(const std::string& owner, const std::string& id, std::string& err);
+    // the user's reply to a permission question
+    bool answer(const std::string& owner, const std::string& id, int askId, const std::string& choice, const std::string& value);
+    bool setProject(const std::string& owner, const std::string& id, const std::string& folder, std::string& err);
     void stop(const std::string& owner, const std::string& id);
     bool rename(const std::string& owner, const std::string& id, const std::string& title, std::string& err);
     bool move(const std::string& owner, const std::string& id, const std::string& group, std::string& err);
@@ -36,35 +46,47 @@ public:
     // action: create, rename (to), delete (its chats stay, without a group)
     bool group(const std::string& owner, const std::string& action, const std::string& name, const std::string& to, std::string& err);
     void drop(const std::string& owner);            // forgets an anonymous visitor and removes its files
-    Json tasks(const std::string& owner);           // running and waiting answers
+    Json tasks(const std::string& owner, bool full);   // running and waiting answers
     static std::string userDir(const std::string& owner);
 private:
-    struct Chat { Json doc; long long rev = 1; };
+    struct Chat { Json doc; long long rev = 1; bool allowEdits = false; };
     struct Job {
         std::string user, chat, title, phase = "waiting", reasoning;
+        bool trusted = false, compressOnly = false;
         std::atomic<bool> cancel{false};
-        std::string text, thought;
-        double started = 0, speed = 0;
+        Json parts = Json::array(), files = Json::array();
+        std::string thought;
+        double started = 0, speed = 0, generating = 0;
         int tokens = 0, promptDone = 0, promptTotal = 0;
+        // permission question
+        Json question;                               // null when nothing is asked
+        int askId = 0;
+        bool asking = false, answered = false;
+        Answer reply;
     };
+    using JobPtr = std::shared_ptr<Job>;
     static bool anonymous(const std::string& owner) { return !owner.empty() && owner[0] == '~'; }
     void load(const std::string& owner);
     void save(const std::string& owner, Chat& c, bool touch = true);
     void saveGroups(const std::string& owner);
     Chat* find(const std::string& owner, const std::string& id);
-    bool busy(const std::string& owner, const std::string& id);
-    std::shared_ptr<Job> nextJob();
-    void worker();
-    void run(const std::shared_ptr<Job>& job);
+    JobPtr jobOf(const std::string& owner, const std::string& id);
+    bool enqueue(const JobPtr& job, std::string& err);
+    JobPtr nextJob();
+    void dispatch();
+    void run(const JobPtr& job);
+    void answerJob(const JobPtr& job);
+    bool summarise(const JobPtr& job, bool keepLast, std::string& err);
+    Answer ask(const JobPtr& job, const Ask& a);
     Json engineMessages(const std::string& owner, const Json& doc);
     std::mutex m_;
     std::condition_variable cv_;
     std::map<std::string, std::map<std::string, Chat>> users_;
     std::map<std::string, std::vector<std::string>> groups_;
     std::set<std::string> loaded_;
-    std::deque<std::shared_ptr<Job>> queue_;
-    std::vector<std::shared_ptr<Job>> active_;
-    std::vector<std::thread> workers_;
-    int parallel_ = 2;
+    std::deque<JobPtr> queue_;
+    std::vector<JobPtr> active_;
+    std::thread dispatcher_;
+    int parallel_ = 2, asks_ = 0;
     bool quit_ = false;
 };

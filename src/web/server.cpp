@@ -1,6 +1,7 @@
 #include "web/server.h"
 #include "web/auth.h"
 #include "web/tls.h"
+#include "ui/window.h"
 #include "core/chats.h"
 #include "core/download.h"
 #include "core/engine.h"
@@ -72,10 +73,12 @@ std::string mimeOf(const std::string& p) {
     return "application/octet-stream";          // everything else is downloaded, never rendered
 }
 
-// "uploads/name" inside the owner's folder, nothing else
+// "uploads/name" or "artifacts/name" inside the owner's folder, nothing else
 bool safeUpload(const std::string& rel) {
-    if (rel.rfind("uploads/", 0) != 0) return false;
-    const std::string n = rel.substr(8);
+    const size_t slash = rel.find('/');
+    const std::string dir = rel.substr(0, slash);
+    if (slash == std::string::npos || (dir != "uploads" && dir != "artifacts")) return false;
+    const std::string n = rel.substr(slash + 1);
     return !n.empty() && n.find_first_of("/\\:*?\"<>|") == std::string::npos && n.find("..") == std::string::npos && n.back() != '.';
 }
 // keeps letters of any language, replaces characters Windows refuses
@@ -102,8 +105,29 @@ Json engineJson(bool desktop) {
     en["phase"] = i.phase; en["vision"] = i.vision; en["model"] = sys::fileName(i.model);
     // web visitors do not see folders, hardware or engine messages of this PC
     en["error"] = desktop || i.error.empty() ? i.error : std::string("the model could not start: ask the owner of this server");
-    if (desktop) { en["backend"] = i.backend; en["device"] = i.device; en["context"] = i.context; en["parallel"] = i.parallel; en["loadSeconds"] = i.loadSeconds; }
+    en["context"] = i.context;
+    if (desktop) { en["backend"] = i.backend; en["device"] = i.device; en["parallel"] = i.parallel; en["loadSeconds"] = i.loadSeconds; }
     return en;
+}
+
+// the files the assistant made, newest first
+Json artifacts(const std::string& owner) {
+    const std::string dir = sys::join(Chats::userDir(owner), "artifacts");
+    std::vector<std::string> files;
+    sys::listFiles(dir, files, 0);
+    std::vector<std::pair<unsigned long long, std::string>> v;
+    for (auto& f : files) {
+        WIN32_FILE_ATTRIBUTE_DATA d;
+        if (!GetFileAttributesExW(sys::widen(sys::join(dir, f)).c_str(), GetFileExInfoStandard, &d)) continue;
+        v.push_back({((unsigned long long)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime, f});
+    }
+    std::sort(v.rbegin(), v.rend());
+    Json out = Json::array();
+    for (size_t i = 0; i < v.size() && i < 100; i++) {
+        Json o = Json::object(); o["path"] = "artifacts/" + v[i].second; o["name"] = v[i].second;
+        o["size"] = sys::humanSize(sys::fileSize(sys::join(dir, v[i].second))); out.push(o);
+    }
+    return out;
 }
 
 Json setupJson() {
@@ -345,10 +369,11 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         j["engine"] = engineJson(desktop);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
         if (!guest) { j["chats"] = chats.list(owner); j["groups"] = chats.groups(owner); }
-        j["tasks"] = chats.tasks(owner);
+        j["tasks"] = chats.tasks(owner, desktop);
+        j["artifacts"] = artifacts(owner);
         if (!chat.empty()) {
             const long long now = chats.rev(owner, chat);
-            if (now && now != rev) j["chat"] = chats.view(owner, chat);
+            if (now && now != rev) j["chat"] = chats.view(owner, chat, desktop);
             j["chatGone"] = now == 0;
         }
         json(s, j); return;
@@ -374,10 +399,11 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         for (auto& f : b.get("files").a) if (safeUpload(f.asStr()) && files.size() < 12) files.push_back(f.asStr());
         std::string effort;
         for (const char* a : {"none", "minimal", "low", "medium", "high", "xhigh", "max"}) if (b.str("reasoning") == a) effort = a;
-        if (!chats.send(owner, b.str("chat"), b.str("text"), files, effort, err)) fail(s, err); else json(s, done);
+        if (!chats.send(owner, b.str("chat"), b.str("text"), files, effort, desktop, err)) fail(s, err); else json(s, done);
         return;
     }
     if (r.path == "/api/stop") { chats.stop(owner, b.str("chat")); json(s, done); return; }
+    if (r.path == "/api/compress") { if (!chats.compress(owner, b.str("chat"), err)) fail(s, err); else json(s, done); return; }
     if (guest) {
         fail(s, "please log in", 401); return;
     }
@@ -400,6 +426,25 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (!desktop) { fail(s, "only the owner of this PC can do that", 403); return; }
 
     // ---------------- control of the PC: the desktop window only
+    if (r.path == "/api/answer") {                          // a reply to a permission question
+        if (!chats.answer(owner, b.str("chat"), b.integer("id", 0), b.str("choice"), b.str("value"))) fail(s, "this question is no longer open");
+        else json(s, done);
+        return;
+    }
+    if (r.path == "/api/project") {
+        if (!chats.setProject(owner, b.str("chat"), b.str("path"), err)) fail(s, err); else json(s, done);
+        return;
+    }
+    if (r.path == "/api/browse") { done["path"] = pickFolder(); json(s, done); return; }
+    if (r.path == "/api/reveal") {                          // shows a file in Explorer, never opens or runs it
+        const std::string rel = b.str("path");
+        std::string full = sys::join(Chats::userDir(owner), rel);
+        if (!safeUpload(rel) || !sys::exists(full)) { fail(s, "the file is gone"); return; }
+        wchar_t windir[MAX_PATH]; GetWindowsDirectoryW(windir, MAX_PATH);
+        const std::wstring args = L"/select,\"" + sys::widen(full) + L"\"";
+        ShellExecuteW(nullptr, L"open", (std::wstring(windir) + L"\explorer.exe").c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
+        json(s, done); return;
+    }
     if (r.path == "/api/download") {
         std::vector<std::string> ids;
         for (auto& x : b.get("ids").a) ids.push_back(x.asStr());

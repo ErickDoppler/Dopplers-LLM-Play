@@ -71,6 +71,19 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #text:focus{outline:1px solid var(--acc)}
 .sec{padding:10px 12px 4px;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
 #tasks,#arts{overflow:auto;padding:0 10px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;margin:6px 0}
+.step.bad summary{color:var(--bad)}
+.step summary{overflow-wrap:anywhere;cursor:pointer}
+.step div{font-family:Consolas,monospace;font-size:12.5px;margin-top:5px;overflow-wrap:anywhere}
+.summary{border-top:1px dashed var(--line);border-bottom:1px dashed var(--line);padding:6px 0;margin-bottom:18px}
+.ask{border:1px solid var(--acc);border-radius:10px;padding:12px;margin:8px 0;background:var(--panel)}
+.ask pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font:12.5px/1.45 Consolas,monospace;background:#0e1014;border-radius:8px;padding:8px}
+.ask .buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.ask .warn{color:#ffc53d;font-size:13px}
+.task.asking{border:1px solid var(--acc)}
+.art{display:block;color:var(--text);text-decoration:none;background:var(--panel2);border-radius:8px;padding:6px 10px;margin-bottom:6px;overflow-wrap:anywhere}
+.art small{display:block;color:var(--dim)}
+.item.asking span::after{content:" ❓"}
 #tasks{max-height:50%}
 #arts{flex:1;color:var(--dim);font-size:13px}
 .task{background:var(--panel2);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
@@ -101,6 +114,8 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  #effort{max-width:78px}
  header{padding:8px}
  #who{display:none}
+ #project{max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ header button{padding:6px 9px}
 }
 </style>
 </head>
@@ -116,6 +131,8 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <header>
    <button id="tLeft" title="Chats" hidden>&#9776;</button>
    <div id="status">Connecting...</div>
+   <button id="project" hidden>Project</button>
+   <button id="compress" hidden>Compress</button>
    <button id="power" hidden>Load model</button>
    <span id="who"></span>
    <button id="login" hidden>Log in</button>
@@ -139,7 +156,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  <aside id="right">
   <div class="grip" data-side="r"></div>
   <div class="sec">Running tasks</div><div id="tasks"></div>
-  <div class="sec">Artifacts</div><div id="arts">Files the assistant makes will be listed here.</div>
+  <div class="sec">Artifacts</div><div id="arts"></div>
  </aside>
 </div>
 <div id="shade"></div>
@@ -184,7 +201,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 
 <div class="modal" id="askBox" hidden><form class="dlg small" id="askForm">
  <h2 id="askTitle"></h2>
- <div class="field"><input id="askInput" maxlength="80"></div>
+ <div class="field"><input id="askInput" maxlength="260"></div>
  <div class="right"><button type="button" id="askNo">Cancel</button><button class="primary" id="askYes">OK</button></div>
 </form></div>
 
@@ -317,7 +334,7 @@ function groupMenu(g, x, y) {
 }
 function collapsed() { try { return JSON.parse(store.get("closed:" + me.name) || "[]"); } catch (e) { return []; } }
 function chatNode(c) {
-  const d = el("div", "item" + (c.id === chatId ? " on" : "") + (c.busy ? " busy" : ""));
+  const d = el("div", "item" + (c.id === chatId ? " on" : "") + (c.asking ? " asking" : c.busy ? " busy" : ""));
   d.append(el("span", "", c.title)); d.title = c.title; d.draggable = true;
   d.onclick = () => open(c.id);
   d.ondragstart = e => e.dataTransfer.setData("text/chat", c.id);
@@ -393,18 +410,35 @@ function copy(text, button) {
 function attachments(files) {
   const box = el("div", "att");
   for (const f of files) {
-    const url = "/file/" + f.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : ""), name = f.replace(/^uploads\/\d+-\d+-[0-9a-f]+-/, "");
+    const url = "/file/" + f.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : ""), name = f.replace(/^uploads\/\d+-\d+-[0-9a-f]+-/, "").replace(/^artifacts\//, "");
     if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f)) { const i = el("img"); i.src = url; i.alt = name; box.append(i); }
-    else { const a = el("a", "chip", name); a.href = url; a.download = name; a.style.color = "inherit"; box.append(a); }
+    else {
+      const a = el("a", "chip", name); a.href = url; a.download = name; a.style.color = "inherit"; box.append(a);
+      if (me && me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: f }))(); };
+    }
   }
   return box;
 }
+// one piece of an answer: text, or a step the assistant took
+function partNode(p) {
+  if (p.type !== "tool") { const t = el("div"); markdown(t, p.text || ""); return t; }
+  const d = el("details", "step" + (p.ok ? "" : " bad"));
+  d.append(el("summary", "", (p.ok ? "✓ " : "✕ ") + p.title));
+  if (p.shown) d.append(el("div", "", p.shown));
+  // the user sees what a search or a page returned
+  if (p.ok && (p.name === "web_search" || (p.name === "request_tool" && p.title.startsWith("Search")))) d.open = true;
+  return d;
+}
 function messageNode(m, index) {
   const d = el("div", "msg " + m.role), body = el("div", "body");
-  if (m.files && m.files.length) d.append(attachments(m.files));
-  if (m.role === "user") { body.textContent = m.text; d.append(body); return d; }
+  if (m.role === "user") {
+    if (m.files && m.files.length) d.append(attachments(m.files));
+    body.textContent = m.text; d.append(body); return d;
+  }
   if (m.thought) { const t = el("details"); t.append(el("summary", "", "Thinking"), el("div", "", m.thought)); d.append(t); }
-  markdown(body, m.text || ""); d.append(body);
+  if (m.parts && m.parts.length) body.append(...m.parts.map(partNode)); else markdown(body, m.text || "");
+  d.append(body);
+  if (m.files && m.files.length) d.append(attachments(m.files));
   if (m.error) d.append(el("div", "err", m.error));
   const meta = el("div", "meta"), parts = [];
   if (m.note) parts.push(m.note);
@@ -421,28 +455,110 @@ const toBottom = () => { $("scroll").scrollTop = $("scroll").scrollHeight; };
 
 function renderChat() {
   const box = $("msgs"); box.textContent = ""; live = null;
-  (chat ? chat.messages : []).forEach((m, i) => box.append(messageNode(m, i)));
+  (chat ? chat.messages : []).forEach((m, i) => {
+    if (chat.summary && i === chat.summaryUpto) box.append(summaryNode());
+    box.append(messageNode(m, i));
+  });
+  if (chat && chat.summary && chat.summaryUpto >= chat.messages.length) box.append(summaryNode());
+  if (chat && chat.compressError) box.append(el("div", "err", chat.compressError));
   if (!box.children.length) box.append(el("div", "meta", me && me.kind === "guest"
     ? "Anonymous chat: nothing is saved, and reloading the page clears it. Log in to keep your chats."
     : "Ask anything. You can attach pictures and text files."));
   toBottom();
 }
+function summaryNode() {
+  const d = el("details", "summary");
+  d.append(el("summary", "", "Earlier messages are summarised for the model (show the summary)"), el("div", "", chat.summary));
+  return d;
+}
+// a permission question; only the app's own window gets one
+function questionCard(q, forChat) {
+  const card = el("div", "ask");
+  card.append(el("b", "", q.title), el("pre", "", q.detail));
+  if (q.warning) card.append(el("div", "warn", "⚠ " + q.warning));
+  let input = null;
+  if (q.inputLabel) {
+    const row = el("div", "field"), browse = el("button", "", "Browse...");
+    input = el("input"); input.value = q.input || ""; input.placeholder = "D:\\Tools";
+    browse.type = "button";
+    browse.onclick = act(async () => { const j = await post("/api/browse"); if (j.path) input.value = j.path; });
+    row.append(el("label", "", q.inputLabel), input, browse); card.append(row);
+  }
+  const row = el("div", "buttons");
+  for (const b of q.buttons) {
+    const button = el("button", b.id === "deny" ? "" : "primary", b.label);
+    button.onclick = act(async () => {
+      if (input && b.id !== "deny" && b.id !== "search" && !input.value.trim()) { input.focus(); throw new Error("Type or choose the folder first."); }
+      for (const x of row.children) x.disabled = true;
+      try { await post("/api/answer", { chat: forChat, id: q.id, choice: b.id, value: input ? input.value.trim() : "" }); }
+      catch (e) { for (const x of row.children) x.disabled = false; throw e; }
+    });
+    row.append(button);
+  }
+  card.append(row);
+  return card;
+}
 function renderLive(task) {
   const stick = atBottom();
   if (!task) { if (live) { live.root.remove(); live = null; } return; }
   if (!live) {
-    const root = el("div", "msg assistant"), det = el("details"), th = el("div"), body = el("div", "body"), meta = el("div", "meta");
-    det.append(el("summary", "", "Thinking"), th); root.append(det, body, meta); $("msgs").append(root);
-    live = { root, det, th, body, meta, text: null };
+    const root = el("div", "msg assistant"), det = el("details"), th = el("div"), body = el("div", "body"), question = el("div"), meta = el("div", "meta");
+    det.append(el("summary", "", "Thinking"), th); root.append(det, body, question, meta); $("msgs").append(root);
+    live = { root, det, th, body, question, meta, keys: [], asked: 0 };
   }
   live.det.style.display = task.thought ? "" : "none"; live.th.textContent = task.thought;
-  if (live.text !== task.text) { live.text = task.text; markdown(live.body, task.text); }
+  // only changed pieces are redrawn, so an opened step stays open
+  task.parts.forEach((p, i) => {
+    const key = JSON.stringify(p);
+    if (live.keys[i] === key) return;
+    live.keys[i] = key;
+    const node = partNode(p);
+    if (live.body.children[i]) live.body.children[i].replaceWith(node); else live.body.append(node);
+  });
+  const q = task.question;
+  let fresh = false;
+  if ((q ? q.id : 0) !== live.asked) {
+    live.asked = q ? q.id : 0; live.question.textContent = ""; fresh = !!q;
+    if (q) live.question.append(questionCard(q, task.chat));
+  }
   let s = task.phase;
+  if (task.asking && !q) s = "waiting for permission in the app on the PC";
   if (task.phase === "waiting" && task.ahead) s += ", number " + task.ahead + " in the queue";
   if (task.phase === "reading" && task.promptTotal) s += " " + Math.floor(100 * task.promptDone / task.promptTotal) + "%";
   if (task.seconds) s += " · " + task.seconds.toFixed(0) + " s";
   live.meta.textContent = s + "...";
-  if (stick) toBottom();
+  if (stick || fresh) toBottom();
+}
+function renderArtifacts() {
+  const box = $("arts"), list = state.artifacts || [];
+  const key = JSON.stringify(list) + anon;
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.textContent = "";
+  for (const f of list) {
+    const a = el("a", "art", f.name);
+    a.append(el("small", "", f.size));
+    a.href = "/file/" + f.path.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : "");
+    a.download = f.name;
+    a.title = me.desktop ? "Show in Explorer" : "Download";
+    // on the PC a click only shows the file in its folder; nothing is ever run from here
+    if (me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: f.path }))(); };
+    box.append(a);
+  }
+  if (!list.length) box.append(el("div", "meta", "Files the assistant makes are listed here."));
+}
+function renderTools() {
+  const agent = me.desktop && me.kind !== "guest";
+  const folder = chat && chat.project;
+  $("project").hidden = !agent;
+  $("project").textContent = folder ? "📂 " + folder.split("\\").pop() : "📂 Project";
+  $("project").title = folder ? "Project folder: " + folder : "Choose the folder the assistant may work in";
+  const used = chat && chat.used, size = state.engine.context;
+  const pct = used && size ? Math.min(100, Math.round(100 * used / size)) : 0;
+  $("compress").hidden = !chat || chat.messages.length - (chat.summaryUpto || 0) < 2;
+  $("compress").textContent = pct ? "Compress " + pct + "%" : "Compress";
+  $("compress").title = (pct ? "The chat fills " + pct + "% of the model's memory. " : "") +
+    "Replaces older messages by a summary for the model (done by itself near 80%). You still see everything.";
+  $("compress").disabled = state.tasks.some(x => x.chat === chatId);
 }
 
 // ---------- panels: buttons, swipes, widths ----------
@@ -523,11 +639,13 @@ function renderState() {
   const dl = state.setup && state.setup.download;
   if (dl && dl.running) tb.append(downloadNode(dl));
   for (const x of state.tasks) {
-    const d = el("div", "task", x.title);
-    d.append(el("small", "", x.phase + (x.ahead ? " (" + x.ahead + " in queue)" : "") + (x.tokens ? " · " + x.tokens + " tokens, " + x.speed.toFixed(1) + "/s" : "")));
+    const d = el("div", "task" + (x.asking ? " asking" : ""), x.title);
+    d.append(el("small", "", x.phase + (x.ahead ? " (" + x.ahead + " in queue)" : "") + (!x.asking && x.tokens ? " · " + x.tokens + " tokens" + (x.speed ? ", " + x.speed.toFixed(1) + "/s" : "") : "")));
     d.style.cursor = "pointer"; d.onclick = () => open(x.chat); tb.append(d);
   }
   if (!tb.children.length) tb.append(el("div", "meta", "Nothing is running."));
+  renderArtifacts();
+  renderTools();
   if (!$("setup").hidden) renderSetup();
 }
 function downloadNode(dl) {
@@ -587,6 +705,7 @@ function renderSetup() {
 
 function reset() {
   generation++; state = null; me = null; chatId = ""; rev = 0; chat = null; live = null; pending = []; anon = ""; listKey = "";
+  $("arts").textContent = ""; $("arts").dataset.key = ""; $("project").hidden = true; $("compress").hidden = true;
   $("msgs").textContent = ""; $("chats").textContent = ""; $("tasks").textContent = ""; renderPending();
 }
 let polling = false;
@@ -681,6 +800,18 @@ document.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length) up
 $("new").onclick = () => newChat("");
 $("newGroup").onclick = async () => { const g = await prompt_("Name of the new group"); if (g) groupAction({ action: "create", name: g }); };
 $("power").onclick = act(() => post("/api/engine", { action: $("power").textContent === "Unload" ? "stop" : "start" }));
+$("project").onclick = act(async () => {
+  if (!chat) return;
+  const at = $("project").getBoundingClientRect(), id = chatId;
+  const set = path => act(() => post("/api/project", { chat: id, path }))();
+  const entries = [
+    ["Choose a folder...", async () => { try { const j = await post("/api/browse"); if (j.path) set(j.path); } catch (e) { tell(e.message); } }],
+    ["Type a path...", async () => { const p = await dialog("Full path of the project folder", chat.project || "", "OK", true); if (p) set(p); }]
+  ];
+  if (chat.project) entries.push(["No project folder", () => set("")]);
+  showMenu(at.left, at.bottom + 4, entries, chat.project || "The assistant works only inside this folder");
+});
+$("compress").onclick = act(() => post("/api/compress", { chat: chatId }));
 $("openSetup").onclick = showSetup;
 $("close").onclick = () => { $("setup").hidden = true; };
 $("dlStart").onclick = act(() => post("/api/download", { ids: [...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value) }));

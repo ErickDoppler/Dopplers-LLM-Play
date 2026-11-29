@@ -306,13 +306,14 @@ bool Engine::waitReady(const std::atomic<bool>& cancel, std::string& err) {
     }
 }
 
-Reply Engine::chat(const Json& messages, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+Reply Engine::chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                    const std::function<void(const Delta&)>& onDelta) {
     Reply r;
     int port; std::string key;
     { std::lock_guard<std::mutex> g(m_); port = port_; key = key_; }
     Json body = Json::object();
     body["messages"] = messages;
+    if (!tools.a.empty()) body["tools"] = tools;
     body["stream"] = true;
     if (maxTokens > 0) body["max_tokens"] = maxTokens;
     body["return_progress"] = true;
@@ -382,6 +383,15 @@ Reply Engine::chat(const Json& messages, const std::string& reasoning, int maxTo
             if (!ch.a.empty()) {
                 const Json& dl = ch.a[0].get("delta");
                 d.text = dl.str("content"); d.reasoning = dl.str("reasoning_content");
+                for (auto& tc : dl.get("tool_calls").a) {              // arrives in pieces
+                    const size_t i = (size_t)std::max(0, tc.integer("index", 0));
+                    if (i > 32) continue;
+                    if (r.calls.size() <= i) r.calls.resize(i + 1);
+                    if (!tc.str("id").empty()) r.calls[i].id = tc.str("id");
+                    r.calls[i].name += tc.get("function").str("name");
+                    r.calls[i].args += tc.get("function").str("arguments");
+                    d.tool = true;
+                }
                 std::string f = ch.a[0].str("finish_reason");
                 if (!f.empty()) r.finish = f;
             }

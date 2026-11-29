@@ -2,6 +2,8 @@
 #include "util/sys.h"
 #include <shellapi.h>
 #include <objbase.h>
+#include <shlobj.h>
+#include <thread>
 #include "WebView2.h"
 
 namespace {
@@ -146,4 +148,26 @@ int runWindow(const std::string& url, const std::string& origin) {
     if (g_view) { g_view->Release(); g_view = nullptr; }
     CoUninitialize();
     return 0;
+}
+
+std::string pickFolder() {
+    std::string result;
+    std::thread([&result] {                          // the dialog needs its own single-threaded apartment
+        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return;
+        IFileOpenDialog* d = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void**)&d)) && d) {
+            DWORD o = 0;
+            d->GetOptions(&o);
+            d->SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(d->Show(FindWindowW(L"DopplersLLMPlay", nullptr))) && SUCCEEDED(d->GetResult(&item)) && item) {
+                PWSTR path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) { result = sys::narrow(path); CoTaskMemFree(path); }
+                item->Release();
+            }
+            d->Release();
+        }
+        CoUninitialize();
+    }).join();
+    return result;
 }

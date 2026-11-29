@@ -105,17 +105,6 @@ private:
     BCRYPT_ALG_HANDLE alg_ = nullptr; BCRYPT_HASH_HANDLE h_ = nullptr; bool ok_ = false;
 };
 
-bool unzip(const std::string& zip, const std::string& dest, std::string& err) {
-    sys::makeDirs(dest);
-    wchar_t sysdir[MAX_PATH]; GetSystemDirectoryW(sysdir, MAX_PATH);
-    const std::string tar = sys::narrow(sysdir) + "\\tar.exe";     // ships with Windows 10 1803+
-    std::string out; unsigned long code = 1;
-    if (!sys::runCapture(tar, "-xf \"" + zip + "\" -C \"" + dest + "\"", "", out, code, 600000)) {
-        err = "cannot run tar.exe (needs Windows 10 version 1803 or newer)"; return false;
-    }
-    if (code != 0) { err = "could not unpack " + sys::fileName(zip); sys::log("tar: " + out); return false; }
-    return true;
-}
 }  // namespace
 
 Downloader& Downloader::get() { static Downloader d; return d; }
@@ -184,7 +173,7 @@ void Downloader::run(std::vector<Pack> packs) {
             phase("Installing", p.label);
             const std::string staged = sys::join(work, "x_" + p.id);
             sys::removeTree(staged);
-            for (auto& z : zips) if (!(ok = unzip(z, staged, err))) break;
+            for (auto& z : zips) if (!(ok = sys::unzip(z, staged, err))) break;
             if (ok) {
                 std::vector<std::string> files;
                 sys::listFiles(staged, files, 4);

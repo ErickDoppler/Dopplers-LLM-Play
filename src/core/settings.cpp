@@ -23,6 +23,9 @@ const Def kDefs[] = {
     {"threads", "0", "CPU threads, 0 = automatic"},
     {"parallel", "2", "chats answered at the same time"},
     {"reasoning", "auto", "auto, none, minimal, low, medium, high, xhigh or max"},
+    {"agent_steps", "30", "most tool steps in one answer"},
+    {"command_timeout", "600", "longest run time of one command, seconds"},
+    {"search_url", "https://html.duckduckgo.com/html/?q=", "web search address, the search words are added at the end"},
 };
 std::string path() { return sys::join(sys::dataDir(), "settings.csv"); }
 }

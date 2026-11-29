@@ -1,0 +1,46 @@
+// The tools the model can call, and the permission rules around them:
+//  * files: only inside the chat's project folder; reading is free, every change is asked
+//    (the user may allow all edits of one chat);
+//  * commands, deleting, the web, downloads and the use of a tool: always asked;
+//  * web users get one tool only: save a file they can download.
+#pragma once
+#include <atomic>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+#include "util/json.h"
+
+struct Ask {
+    std::string title, detail, warning;
+    std::string inputLabel, input;                               // a path or folder the user may type ("" label: no field)
+    std::vector<std::pair<std::string, std::string>> buttons;    // id, label; "deny" is always understood
+};
+struct Answer { std::string choice = "deny", value; };
+
+struct AgentContext {
+    std::string owner;
+    bool trusted = false;                // the app's own window: may touch this PC (with permission)
+    std::string project;                 // "" when no folder is set
+    bool* allowEdits = nullptr;          // "allow all edits in this chat"
+    const std::atomic<bool>* cancel = nullptr;
+    std::function<Answer(const Ask&)> ask;
+    std::function<void(const std::string&)> progress;
+    std::function<void(const std::string&)> artifact;            // path relative to the owner's folder
+    size_t outputLimit = 16000;          // longest tool result given to the model, bytes
+};
+
+struct ToolResult {
+    std::string text;                    // for the model
+    std::string title;                   // one line shown in the chat
+    std::string shown;                   // details shown in the chat
+    bool ok = true;
+};
+
+namespace agent {
+Json toolList(bool trusted);                                     // the "tools" value of a chat request
+std::string systemPrompt(bool trusted, const std::string& project);
+ToolResult run(AgentContext& c, const std::string& name, const std::string& arguments);
+// "" when the folder may be a project folder, else why not; full receives the cleaned path
+std::string checkProject(const std::string& path, std::string& full);
+}

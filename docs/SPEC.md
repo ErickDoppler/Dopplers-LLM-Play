@@ -81,4 +81,6 @@ Dopplers-LLM-Play\
 * Milestone 1 done (2026-11-29).
 * Milestone 2 done (2026-11-29). Notes: the certificate is made with the classic Windows provider and signed by the app,
   because some PCs disable the "CNG Key Isolation" service. "Move" of a chat means moving it between groups; chats are
-  ordered by last use. The artifact list arrives with milestone 4.
+  ordered by last use.
+* Milestone 3 done (2026-11-29): agent tools with permissions, artifacts list (pulled forward from milestone 4),
+  context compression. Left for milestone 4: Bakery and 3D Curtain tools and their settings.
