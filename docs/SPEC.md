@@ -113,3 +113,4 @@ Dopplers-LLM-Play\
 * Downloads for three uncensored third-party builds of Inkling-2-Mini (fixed revisions, checksums, picture input), marked as such.
 * A model list at the top of the window switches models; anonymous visitors have their own model setting (default: the
   standard model). One engine: it reloads between the two, users before visitors.
+* Fixed: the chat no longer jumps back to an earlier picture; messages on screen are kept when it updates.

@@ -641,23 +641,46 @@ function messageNode(m, index) {
 }
 const atBottom = () => { const s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 60; };
 let following = true;                       // the end of the chat is on screen, or was when the content last grew
-$("scroll").addEventListener("scroll", () => { following = atBottom(); }, { passive: true });
+// Only the reader leaves the end. The browser also scrolls by itself (when the content changes size), which must not count.
+let userAt = 0, userHolds = false;
+for (const type of ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"]) document.addEventListener(type, () => { userAt = Date.now(); }, { capture: true, passive: true });
+$("scroll").addEventListener("pointerdown", () => { userHolds = true; });          // the scroll bar can be dragged for long
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => { userHolds = false; });
+$("scroll").addEventListener("scroll", () => {
+  if (atBottom()) following = true; else if (userHolds || Date.now() - userAt < 1000) following = false;
+}, { passive: true });
 // pictures and players get their size only when loaded
 for (const type of ["load", "loadedmetadata"]) $("msgs").addEventListener(type, () => { if (following) toBottom(); }, true);
 const toBottom = () => { following = true; $("scroll").scrollTop = $("scroll").scrollHeight; };
 
 function renderChat() {
-  const box = $("msgs"); box.textContent = ""; live = null;
-  (chat ? chat.messages : []).forEach((m, i) => {
-    if (chat.summary && i === chat.summaryUpto) box.append(summaryNode());
-    box.append(messageNode(m, i));
+  const box = $("msgs"), want = [], messages = chat ? chat.messages : [];
+  const look = JSON.stringify([chatId, anon, me && me.kind, state && state.painters]);
+  const add = (key, make) => want.push([key, make]);
+  const summary = () => add("summary " + chat.summary, summaryNode);
+  messages.forEach((m, i) => {
+    if (chat.summary && i === chat.summaryUpto) summary();
+    add(look + i + JSON.stringify(m), () => messageNode(m, i));
   });
-  if (chat && chat.summary && chat.summaryUpto >= chat.messages.length) box.append(summaryNode());
-  if (chat && chat.compressError) box.append(el("div", "err", chat.compressError));
-  if (!box.children.length) box.append(el("div", "meta", me && me.kind === "guest"
-    ? "Anonymous chat: nothing is saved, and reloading the page clears it. Log in to keep your chats."
-    : "Ask anything. You can attach pictures and text files."));
-  toBottom();
+  if (chat && chat.summary && chat.summaryUpto >= messages.length) summary();
+  if (chat && chat.compressError) add("error " + chat.compressError, () => el("div", "err", chat.compressError));
+  if (!want.length) {
+    const hint = me && me.kind === "guest" ? "Anonymous chat: nothing is saved, and reloading the page clears it. Log in to keep your chats."
+      : "Ask anything. You can attach pictures and text files.";
+    add(hint, () => el("div", "meta", hint));
+  }
+  // what is on screen already stays as it is: pictures are not loaded again, so the chat does not move under the reader
+  const old = new Map();
+  for (const n of box.children) if (n.key !== undefined) old.set(n.key, n);
+  let at = box.firstChild, news = false;
+  for (const [key, make] of want) {
+    let n = old.get(key);
+    if (!n) { n = make(); n.key = key; news = true; }
+    if (n === at) at = at.nextSibling; else box.insertBefore(n, at);
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }    // gone messages and the running answer
+  live = null;
+  if (news || following) toBottom();
 }
 function summaryNode() {
   const d = el("details", "summary");
