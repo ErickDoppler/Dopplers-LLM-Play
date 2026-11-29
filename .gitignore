@@ -1,0 +1,5 @@
+build/
+dist/
+downloads/
+third_party/webview2/
+*.log

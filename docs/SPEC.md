@@ -1,0 +1,78 @@
+# Dopplers LLM Play - specification
+
+A native Windows app (C++) that runs a local language model on any Windows PC, with a chat in a WebView2 window
+and in the browser, an agent that edits files and builds software with permission, and Dopplers Bakery and
+Doppler's 3D Curtain as external tools. This file records the owner's requirements and decisions.
+
+## Engine
+* llama.cpp (official release `llama-server`, run as a child process; Inkling support needs b12828 or newer; pinned: **b12844**).
+* Main model: **Inkling-2-Mini** (ggml-org GGUF `IQ4_NL`, 17.6 GB) with image input (`mmproj` file).
+* Universal: any `.gguf` chat model in `MODEL\` can be selected.
+* Backends: CUDA (optional download), Vulkan (NVIDIA / AMD / Intel, integrated included), CPU.
+* Weakest supported laptop: 4 cores at 4 GHz, 32 GB RAM.
+* The app checks and proposes to download models and CUDA libraries (as Dopplers Bakery does).
+
+## Context
+* Long context; size chosen dynamically from available RAM (adjustable).
+* Compression of a chat: a button, and automatic near the limit. Older turns become a summary, the full history stays on disk.
+
+## Folders (distribution)
+```
+Dopplers-LLM-Play\
+  DATA\      libraries, settings, users, utilities
+  MODEL\     models
+  OUTPUT\    artifacts and chat sessions, per user
+    default\     the Windows session user
+    anonymous\   anonymous web sessions
+    <user>\      configured users
+```
+
+## Agent safety ("plan freely, then allow each step")
+* Desktop user: full access inside a chosen project folder.
+* Nothing is downloaded and nothing on the web is accessed without direct permission.
+  1. "For your task I need to perform this edit / operation and I need tool N. May I look for it online?"
+  2. After searching: "May I download it?"
+  3. The user gives the folder to store the tool; it is downloaded.
+  4. "May I use it?"
+  5. If the user says they have the tool, the agent asks for a path and may search up to four subfolders deep.
+* Builds: same rules for compilers and build tools.
+* Web search: the agent proposes it; the user permits it and sees the search request and the results.
+* Web users: may upload files for analysis and get replies and artifacts in the chat. They cannot edit anything
+  on the PC. They may use the media tools. Anonymous visitors: chat and file analysis only; anonymous access can be switched off.
+
+## Users and web
+* One web server, configurable for use from anywhere. Built-in HTTPS (Windows TLS; self-signed or own certificate).
+* Users in one CSV, settings in another. Passwords stored as MD5 hashes; the browser never sends a plain password:
+  challenge login, the reply is `MD5(code + MD5(password))`. Lockout after repeated failures.
+* A small utility exe in `DATA\` adds and edits users and sets passwords.
+* Desktop: opens in the `default` chat (no password); a Login button switches to a configured user.
+* Web: opens a blank anonymous chat (not saved, dropped on reload, no left menu); Login gives the user's own chats.
+* Two chats generate at the same time; others wait in a queue.
+
+## Interface (one HTML interface, WebView2 on the desktop)
+* Left: New Chat and previous chats; rename, move, group, fork, delete from the context menu; adjustable width.
+* Middle: the chat.
+* Right: running tasks; below them the generated artifacts.
+  * Desktop click: show the file in Explorer. **Never run artifacts from this list.**
+  * Web click: normal browser download (the browser renames duplicates).
+* Web / small screens: left and right menus collapse; swipe to open and close; long press opens an item's menu.
+* Taskbar button while the window is open; minimised or closed, the app lives in the system tray only; Exit in the tray menu.
+* Good application icons.
+
+## External tools
+* Settings menu with the tool locations: Dopplers Bakery and Doppler's 3D Curtain.
+* Images from text and image editing (Bakery's principles and limits), 3D models from images, music and sound effects,
+  video from text and from images.
+* The language model may be unloaded while a tool runs, then reloaded.
+* The tools may be changed when needed; commit, push and release them once the changes are final.
+* Known limits to tell the user: Bakery video needs a 12 GB GPU; image-to-3D without CUDA is very slow.
+
+## Project
+* `DopplersLLMPlay.exe`, GitHub repository like Dopplers Bakery's (public, same licence).
+
+## Milestones
+1. Model and CUDA download; chat on CUDA, Vulkan and CPU.
+2. Users, web access (HTTPS, login), chat management, swipe menus.
+3. File editing, build and download agent with permissions; context compression.
+4. Media tools (Bakery, Curtain) and artifacts.
+5. System tray, icons, polish, release.

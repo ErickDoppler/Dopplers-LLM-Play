@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.20)
+project(DopplersLLMPlay CXX RC)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+# The model runs in llama.cpp's llama-server (downloaded by the app into DATA\runtime), so nothing is linked from it.
+# third_party/webview2 holds the Microsoft.Web.WebView2 NuGet package (header and loader DLL).
+file(GLOB_RECURSE PLAY_SRC CONFIGURE_DEPENDS src/*.cpp)
+add_executable(DopplersLLMPlay WIN32 ${PLAY_SRC} src/app.rc)
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html)
+target_include_directories(DopplersLLMPlay PRIVATE src)
+target_include_directories(DopplersLLMPlay SYSTEM PRIVATE third_party/webview2/build/native/include)
+target_compile_definitions(DopplersLLMPlay PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(DopplersLLMPlay PRIVATE -Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers)
+target_link_options(DopplersLLMPlay PRIVATE -municode -static)
+target_link_libraries(DopplersLLMPlay PRIVATE ws2_32 winhttp bcrypt ole32 shell32 user32 gdi32 uuid)

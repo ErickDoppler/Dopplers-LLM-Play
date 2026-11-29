@@ -1,0 +1,59 @@
+// Runs llama.cpp's llama-server as a private child process: picks the backend and context size,
+// starts and stops it, and streams chat completions from it.
+#pragma once
+#include <winsock2.h>
+#include <windows.h>
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include "util/json.h"
+
+struct Device { std::string id, name; unsigned long long totalMiB = 0, freeMiB = 0; };
+
+struct EngineInfo {
+    std::string phase = "stopped";     // stopped, starting, ready, failed
+    std::string error, model, backend, device;
+    int context = 0, parallel = 0;
+    bool vision = false;
+    double loadSeconds = 0;
+};
+
+struct Delta { std::string text, reasoning; int promptDone = -1, promptTotal = 0; };
+struct Reply { bool ok = false, cancelled = false; std::string error, finish; int promptTokens = 0, tokens = 0; double tokensPerSecond = 0; };
+
+class Engine {
+public:
+    static Engine& get();
+    ~Engine();
+    std::vector<std::string> models();                 // .gguf files in MODEL (without vision files)
+    std::string chosenModel();                         // "" when there is none
+    std::string visionFor(const std::string& model);   // matching mmproj file or ""
+    std::vector<Device> devices(bool refresh = false);
+    bool installed();                                  // llama-server.exe is there
+    void start();                                      // returns at once; loading goes on in the background
+    void stop();
+    bool waitReady(const std::atomic<bool>& cancel, std::string& err);   // starts the engine when needed
+    EngineInfo info();
+    Reply chat(const Json& messages, const std::string& reasoning, const std::atomic<bool>& cancel,
+               const std::function<void(const Delta&)>& onDelta);
+private:
+    struct Plan { std::string backend, device; int context = 0; };
+    void loader(std::string model);
+    bool launch(const std::string& model, const Plan& p, std::string& err);
+    int pickContext(const std::string& model, const std::string& vision, const std::string& backend, const Device* d);
+    void killProcess();
+    std::mutex m_, startStop_;
+    EngineInfo info_;
+    std::thread th_;
+    std::atomic<bool> abort_{false};
+    HANDLE process_ = nullptr, job_ = nullptr;
+    int port_ = 0;
+    std::string key_;
+    std::mutex devM_;
+    std::vector<Device> devices_;
+    bool devicesKnown_ = false;
+    std::string devicesStamp_;
+};

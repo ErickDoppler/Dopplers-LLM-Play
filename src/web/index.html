@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dopplers LLM Play</title>
+<style>
+:root{--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+button,select,textarea,input{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+select,input{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+#app{display:flex;height:100%;overflow:hidden}
+aside{background:var(--panel);display:flex;flex-direction:column;min-width:0;flex:none}
+#left{width:250px;border-right:1px solid var(--line)}
+#right{width:260px;border-left:1px solid var(--line)}
+aside.closed{display:none}
+.pad{padding:10px}
+#chats{overflow:auto;flex:1;padding:0 8px}
+.item{padding:7px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item:hover{background:var(--panel2)}
+.item.on{background:var(--panel2);box-shadow:inset 3px 0 var(--acc)}
+.item.busy::after{content:" •";color:var(--ok)}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+#status{flex:1;color:var(--dim);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--dim);margin-right:7px}
+.dot.ready{background:var(--ok)}.dot.starting{background:#ffc53d}.dot.failed{background:var(--bad)}
+#scroll{flex:1;overflow:auto}
+#msgs{max-width:860px;margin:0 auto;padding:18px 16px}
+.msg{margin:0 0 18px}
+.msg.user{display:flex;flex-direction:column;align-items:flex-end}
+.msg.user .body{background:var(--panel2);border-radius:14px;padding:8px 14px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.assistant .body{overflow-wrap:anywhere}
+.body p{margin:.4em 0;white-space:pre-wrap}
+.body pre{background:#0e1014;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;position:relative}
+.body code{font-family:Consolas,monospace;font-size:13.5px}
+.body :not(pre)>code{background:#0e1014;border-radius:4px;padding:1px 4px}
+.body h3{margin:.7em 0 .2em;font-size:1.08em}
+pre button{position:absolute;right:6px;top:6px;font-size:12px;padding:1px 8px}
+details{color:var(--dim);font-size:13.5px;margin-bottom:6px}
+details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:10px;max-height:300px;overflow:auto}
+.meta{color:var(--dim);font-size:12px;display:flex;gap:10px;align-items:center}
+.meta button{font-size:12px;padding:0 8px}
+.err{color:var(--bad)}
+.att{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
+.att img{max-width:220px;max-height:180px;border-radius:8px;border:1px solid var(--line)}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 10px;font-size:13px}
+.chip b{cursor:pointer;margin-left:6px}
+#composer{border-top:1px solid var(--line);padding:10px 12px}
+#box{max-width:860px;margin:0 auto}
+#row{display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;resize:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-height:220px}
+textarea:focus{outline:1px solid var(--acc)}
+.sec{padding:10px 12px 4px;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+#tasks,#arts{overflow:auto;padding:0 10px}
+#tasks{max-height:50%}
+#arts{flex:1;color:var(--dim);font-size:13px}
+.task{background:var(--panel2);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+.task small{color:var(--dim);display:block}
+.bar{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:5px 0}
+.bar i{display:block;height:100%;background:var(--acc)}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#modal.on{display:flex}
+#dlg{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:600px;max-width:100%;max-height:100%;overflow:auto;padding:18px 20px}
+#dlg h2{margin:0 0 8px;font-size:18px}
+.pack{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.pack small{color:var(--dim);display:block}
+.field{display:flex;gap:10px;align-items:center;margin:8px 0}
+.field label{width:110px;color:var(--dim)}
+.field select,.field input{flex:1;min-width:0}
+.right{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+@media (max-width:760px){
+ aside{position:fixed;top:0;bottom:0;z-index:5;box-shadow:0 0 30px #000}
+ #left{left:0}#right{right:0}
+}
+</style>
+</head>
+<body>
+<div id="app">
+ <aside id="left">
+  <div class="pad"><button class="primary" id="new" style="width:100%">+ New chat</button></div>
+  <div id="chats"></div>
+  <div class="pad"><button id="openSetup" style="width:100%">Setup and settings</button></div>
+ </aside>
+ <main>
+  <header>
+   <button id="tLeft" title="Chats">&#9776;</button>
+   <div id="status">Connecting...</div>
+   <button id="power">Load model</button>
+   <button id="tRight" title="Tasks and artifacts">&#9783;</button>
+  </header>
+  <div id="scroll"><div id="msgs"></div></div>
+  <div id="composer"><div id="box">
+   <div class="att" id="pending"></div>
+   <div id="row">
+    <button id="attach" title="Attach pictures or text files">+</button>
+    <input type="file" id="file" multiple hidden>
+    <textarea id="text" rows="1" placeholder="Message (Enter sends, Shift+Enter makes a new line)"></textarea>
+    <select id="effort" title="How long the model thinks before answering">
+     <option value="auto">think: auto</option><option value="none">none</option><option value="low">low</option>
+     <option value="medium">medium</option><option value="high">high</option><option value="max">max</option>
+    </select>
+    <button class="primary" id="send">Send</button>
+   </div>
+  </div></div>
+ </main>
+ <aside id="right">
+  <div class="sec">Running tasks</div><div id="tasks"></div>
+  <div class="sec">Artifacts</div><div id="arts">Files the assistant makes will be listed here.</div>
+ </aside>
+</div>
+<div id="modal"><div id="dlg">
+ <h2>Setup and settings</h2>
+ <div id="pcinfo" class="meta"></div>
+ <div id="vc" class="err"></div>
+ <div id="packs"></div>
+ <div id="dlbox"></div>
+ <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div>
+ <div class="field"><label>Model</label><select id="model"></select></div>
+ <div class="field"><label>Run on</label><select id="backend">
+  <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
+  <option value="vulkan">Vulkan (any graphics)</option><option value="cpu">Processor only</option></select></div>
+ <div class="field"><label>Context</label><select id="context">
+  <option value="0">Automatic (from free memory)</option><option value="8192">8 K</option><option value="16384">16 K</option>
+  <option value="32768">32 K</option><option value="65536">64 K</option><option value="131072">128 K</option>
+  <option value="262144">256 K</option><option value="524288">512 K</option></select></div>
+ <div class="right"><button id="close">Close</button></div>
+</div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+let chatId = localStorageGet("chat"), rev = 0, chat = null, state = null, pending = [], live = null, asked = false, timer = 0;
+
+function localStorageGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+async function post(path, body, raw) {
+  const r = await fetch(path, { method: "POST", headers: { "X-Play": "1" }, body: raw ? body : JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({ error: "request failed" }));
+  if (!r.ok) throw new Error(j.error || "request failed");
+  return j;
+}
+const act = (fn) => async (...a) => { try { await fn(...a); poll(); } catch (e) { alert(e.message); } };
+
+// ---------- a small, safe markdown: everything is inserted as text ----------
+function inline(parent, s) {
+  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>()"']+)/g;
+  let last = 0, m;
+  while ((m = re.exec(s))) {
+    parent.append(s.slice(last, m.index));
+    const t = m[0];
+    if (t[0] === "`") parent.append(el("code", "", t.slice(1, -1)));
+    else if (t[0] === "*") parent.append(el("b", "", t.slice(2, -2)));
+    else { const a = el("a", "", t); a.href = t; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.color = "var(--acc)"; parent.append(a); }
+    last = m.index + t.length;
+  }
+  parent.append(s.slice(last));
+}
+function markdown(box, src) {
+  box.textContent = "";
+  src.split(/^```/m).forEach((part, i) => {
+    if (i % 2) {
+      const code = part.replace(/^[^\n]*\n/, "");
+      const pre = el("pre"), b = el("button", "", "Copy");
+      b.onclick = () => copy(code, b);
+      pre.append(el("code", "", code), b); box.append(pre);
+      return;
+    }
+    for (const block of part.split(/\n{2,}/)) {
+      if (!block.trim()) continue;
+      const h = block.match(/^\s*#{1,4}\s+(.*)$/);
+      const p = el(h ? "h3" : "p");
+      inline(p, h ? h[1] : block.replace(/^\n+|\n+$/g, ""));
+      box.append(p);
+    }
+  });
+}
+function copy(text, button) {
+  navigator.clipboard.writeText(text).then(() => { const t = button.textContent; button.textContent = "Copied"; setTimeout(() => button.textContent = t, 1200); });
+}
+
+function attachments(files) {
+  const box = el("div", "att");
+  for (const f of files) {
+    const url = "/file/" + f.split("/").map(encodeURIComponent).join("/"), name = f.replace(/^uploads\/\d+-\d+-[0-9a-f]+-/, "");
+    if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f)) { const i = el("img"); i.src = url; i.alt = name; box.append(i); }
+    else { const a = el("a", "chip", name); a.href = url; a.download = name; a.style.color = "inherit"; box.append(a); }
+  }
+  return box;
+}
+function messageNode(m) {
+  const d = el("div", "msg " + m.role), body = el("div", "body");
+  if (m.files && m.files.length) d.append(attachments(m.files));
+  if (m.role === "user") { body.textContent = m.text; d.append(body); return d; }
+  if (m.thought) { const t = el("details"); t.append(el("summary", "", "Thinking"), el("div", "", m.thought)); d.append(t); }
+  markdown(body, m.text || ""); d.append(body);
+  if (m.error) d.append(el("div", "err", m.error));
+  const meta = el("div", "meta"), parts = [];
+  if (m.note) parts.push(m.note);
+  if (m.tokens) parts.push(m.tokens + " tokens, " + (m.speed || 0).toFixed(1) + " per second");
+  if (m.seconds) parts.push(m.seconds.toFixed(0) + " s");
+  const b = el("button", "", "Copy"); b.onclick = () => copy(m.text, b);
+  meta.append(b, el("span", "", parts.join(" · "))); d.append(meta);
+  return d;
+}
+const atBottom = () => { const s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 60; };
+const toBottom = () => { $("scroll").scrollTop = $("scroll").scrollHeight; };
+
+function renderChat() {
+  const box = $("msgs"); box.textContent = ""; live = null;
+  for (const m of (chat ? chat.messages : [])) box.append(messageNode(m));
+  if (!box.children.length) box.append(el("div", "meta", "Ask anything. You can attach pictures and text files."));
+  toBottom();
+}
+function renderLive(task) {
+  const stick = atBottom();
+  if (!task) { if (live) { live.root.remove(); live = null; } return; }
+  if (!live) {
+    const root = el("div", "msg assistant"), det = el("details"), th = el("div"), body = el("div", "body"), meta = el("div", "meta");
+    det.append(el("summary", "", "Thinking"), th); root.append(det, body, meta); $("msgs").append(root);
+    live = { root, det, th, body, meta, text: null };
+  }
+  live.det.style.display = task.thought ? "" : "none"; live.th.textContent = task.thought;
+  if (live.text !== task.text) { live.text = task.text; markdown(live.body, task.text); }
+  let s = task.phase;
+  if (task.phase === "reading" && task.promptTotal) s += " " + Math.floor(100 * task.promptDone / task.promptTotal) + "%";
+  if (task.seconds) s += " · " + task.seconds.toFixed(0) + " s";
+  live.meta.textContent = s + "...";
+  if (stick) toBottom();
+}
+
+function renderState() {
+  const e = state.engine, st = $("status");
+  st.textContent = "";
+  st.append(el("span", "dot " + e.phase));
+  const short = n => n.split("/").pop().replace(/\.gguf$/i, "");
+  let t = "Model not loaded";
+  if (e.phase === "starting") t = "Loading " + short(e.model) + (e.backend ? " on " + e.backend.toUpperCase() : "") + "...";
+  if (e.phase === "ready") t = short(e.model) + " · " + e.backend.toUpperCase() + " · context " + Math.round(e.context / 1024) + " K" + (e.vision ? " · sees pictures" : "");
+  if (e.phase === "failed") t = e.error;
+  if (!state.setup.ready) t = "Setup needed: open Setup and settings";
+  st.append(t); st.title = t;
+  $("power").textContent = e.phase === "ready" || e.phase === "starting" ? "Unload" : "Load model";
+  $("power").disabled = !state.setup.ready;
+
+  const list = $("chats"); list.textContent = "";
+  for (const c of state.chats) {
+    const d = el("div", "item" + (c.id === chatId ? " on" : "") + (c.busy ? " busy" : ""), c.title);
+    d.title = c.title; d.onclick = () => open(c.id); list.append(d);
+  }
+  const mine = state.tasks.find(x => x.chat === chatId);
+  $("send").textContent = mine ? "Stop" : "Send";
+
+  const tb = $("tasks"); tb.textContent = "";
+  const dl = state.setup.download;
+  if (dl.running) tb.append(downloadNode(dl));
+  for (const x of state.tasks) {
+    const d = el("div", "task", x.title);
+    d.append(el("small", "", x.phase + (x.tokens ? " · " + x.tokens + " tokens, " + x.speed.toFixed(1) + "/s" : "")));
+    d.style.cursor = "pointer"; d.onclick = () => open(x.chat); tb.append(d);
+  }
+  if (!tb.children.length) tb.append(el("div", "meta", "Nothing is running."));
+  if ($("modal").classList.contains("on")) renderSetup();
+}
+function downloadNode(dl) {
+  const d = el("div", "task", dl.phase + " " + dl.file);
+  const bar = el("div", "bar"), i = el("i"); i.style.width = (dl.total ? 100 * dl.have / dl.total : 0) + "%"; bar.append(i);
+  const left = dl.speed > 0 ? (dl.total - dl.have) / dl.speed : 0;
+  d.append(bar, el("small", "", (dl.have / 1e9).toFixed(2) + " / " + (dl.total / 1e9).toFixed(2) + " GB" +
+    (dl.speed ? " · " + (dl.speed / 1e6).toFixed(0) + " MB/s · " + Math.ceil(left / 60) + " min left" : "")));
+  return d;
+}
+function options(sel, values, current) {
+  if (document.activeElement === sel) return;
+  const key = values.join("|");
+  if (sel.dataset.key !== key) { sel.textContent = ""; for (const v of values) { const o = el("option", "", v); o.value = v; sel.append(o); } sel.dataset.key = key; }
+  sel.value = current;
+}
+function renderSetup() {
+  const s = state.setup;
+  $("pcinfo").textContent = "Memory " + s.ramGB.toFixed(0) + " GB (" + s.freeGB.toFixed(0) + " GB free). Graphics: " +
+    (s.devices.length ? s.devices.map(d => d.id + " " + d.name).join(", ") : "none found yet");
+  $("vc").textContent = "";
+  if (s.vcMissing) {
+    const a = el("a", "", "Download it from Microsoft"); a.href = "https://aka.ms/vs/17/release/vc_redist.x64.exe"; a.target = "_blank"; a.style.color = "var(--acc)";
+    $("vc").append("The engine needs the Microsoft Visual C++ runtime, which is missing. ", a);
+  }
+  const box = $("packs");
+  const key = s.packs.map(p => p.id + p.installed).join();
+  if (box.dataset.key !== key) {
+    box.dataset.key = key; box.textContent = "";
+    for (const p of s.packs) {
+      const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id;
+      c.checked = !p.installed && (p.required || p.id === "vision"); c.disabled = p.installed;
+      const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : p.required ? " (needed)" : ""));
+      t.append(el("small", "", p.note)); row.append(c, t); box.append(row);
+    }
+  }
+  const d = s.download, db = $("dlbox"); db.textContent = "";
+  if (d.running) db.append(downloadNode(d));
+  else if (d.failed) db.append(el("div", "err", "Download failed: " + d.error));
+  $("dlStart").disabled = d.running || s.packs.every(p => p.installed);
+  $("dlCancel").style.display = d.running ? "" : "none";
+  options($("model"), s.models, s.model);
+  if (document.activeElement !== $("backend")) $("backend").value = s.settings.backend;
+  if (document.activeElement !== $("context")) $("context").value = String(s.settings.context);
+}
+
+let polling = false;
+async function poll() {
+  clearTimeout(timer);
+  if (polling) { timer = setTimeout(poll, 100); return; }
+  polling = true;
+  try {
+    const asking = chatId;
+    const r = await fetch("/api/state?chat=" + encodeURIComponent(asking) + "&rev=" + rev, { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    const j = await r.json();
+    if (asking === chatId) {
+      state = j;
+      if (!chatId || j.chatGone) {
+        const id = j.chats.length ? j.chats[0].id : (await post("/api/new")).id;
+        open(id);
+      }
+      if (j.chat) { chat = j.chat; rev = j.chat.rev; renderChat(); }
+      renderState();
+      renderLive(j.tasks.find(x => x.chat === chatId));
+      if (!asked && !j.setup.ready) { asked = true; showSetup(); }
+    }
+  } catch (e) { $("status").textContent = "The app is not answering."; }
+  polling = false;
+  const busy = state && (state.tasks.length || state.setup.download.running || state.engine.phase === "starting");
+  clearTimeout(timer); timer = setTimeout(poll, busy ? 350 : 1500);
+}
+function open(id) {
+  if (id !== chatId) { chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; localStorageSet("chat", id); }
+  if (innerWidth <= 760) $("left").classList.add("closed");
+  clearTimeout(timer); timer = setTimeout(poll, 0);
+}
+function showSetup() { $("modal").classList.add("on"); $("packs").dataset.key = ""; if (state) renderSetup(); }
+
+function renderPending() {
+  const box = $("pending"); box.textContent = "";
+  pending.forEach((p, i) => { const c = el("span", "chip", p.name), x = el("b", "", "×"); x.onclick = () => { pending.splice(i, 1); renderPending(); }; c.append(x); box.append(c); });
+}
+const upload = act(async files => {
+  for (const f of files) {
+    if (f.size > 40e6) throw new Error(f.name + " is larger than 40 MB");
+    const name = f.name || "pasted.png";
+    const j = await post("/api/upload?name=" + encodeURIComponent(name), f, true);
+    pending.push({ name, path: j.path }); renderPending();
+  }
+});
+const send = act(async () => {
+  if (state && state.tasks.some(x => x.chat === chatId)) { await post("/api/stop", { chat: chatId }); return; }
+  const text = $("text").value;
+  if (!text.trim() && !pending.length) return;
+  const effort = $("effort").value;
+  await post("/api/send", { chat: chatId, text, files: pending.map(p => p.path), reasoning: effort === "auto" ? "" : effort });
+  $("text").value = ""; pending = []; renderPending(); grow();
+});
+function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 220) + "px"; }
+
+$("send").onclick = send;
+$("text").oninput = grow;
+$("text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!state || !state.tasks.some(x => x.chat === chatId)) send(); } };
+$("text").onpaste = e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); upload(f); } };
+$("attach").onclick = () => $("file").click();
+$("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
+document.ondragover = e => e.preventDefault();
+document.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length) upload([...e.dataTransfer.files]); };
+$("new").onclick = act(async () => open((await post("/api/new")).id));
+$("power").onclick = act(() => post("/api/engine", { action: $("power").textContent === "Unload" ? "stop" : "start" }));
+$("tLeft").onclick = () => $("left").classList.toggle("closed");
+$("tRight").onclick = () => $("right").classList.toggle("closed");
+$("openSetup").onclick = showSetup;
+$("close").onclick = () => $("modal").classList.remove("on");
+$("dlStart").onclick = act(() => post("/api/download", { ids: [...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value) }));
+$("dlCancel").onclick = act(() => post("/api/download/cancel"));
+for (const id of ["model", "backend", "context"]) $(id).onchange = act(async e => {
+  await post("/api/settings", { [id]: id === "context" ? Number(e.target.value) : e.target.value }); e.target.blur();
+});
+if (innerWidth <= 760) { $("left").classList.add("closed"); $("right").classList.add("closed"); }
+poll();
+</script>
+</body>
+</html>

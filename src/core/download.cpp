@@ -1,0 +1,266 @@
+#include "core/download.h"
+#include "util/sys.h"
+#include <winhttp.h>
+#include <bcrypt.h>
+#include <cstdio>
+
+#define LLAMA_TAG "b12844"
+
+unsigned long long Pack::bytes() const { unsigned long long n = 0; for (auto& f : files) n += f.size; return n; }
+
+int cudaDriverMajor() {
+    static const int major = [] {
+        HMODULE h = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!h) return 0;
+        using Init = int(__stdcall*)(unsigned);
+        using Ver = int(__stdcall*)(int*);
+        auto init = (Init)(void*)GetProcAddress(h, "cuInit");
+        auto ver = (Ver)(void*)GetProcAddress(h, "cuDriverGetVersion");
+        int v = 0;
+        if (!init || !ver || init(0) != 0 || ver(&v) != 0) v = 0;
+        FreeLibrary(h);
+        return v / 1000 * 100 + (v % 1000) / 10;   // 13050 -> 1305
+    }();
+    return major;
+}
+
+std::vector<Pack> catalog() {
+    const std::string gh = "https://github.com/ggml-org/llama.cpp/releases/download/" LLAMA_TAG "/";
+    const std::string hf = "https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/resolve/main/";
+    std::vector<Pack> v;
+    {
+        Pack p; p.id = "engine"; p.label = "Engine (CPU and Vulkan)"; p.required = true; p.zip = true;
+        p.note = "llama.cpp " LLAMA_TAG ": runs on any processor and on NVIDIA, AMD and Intel graphics.";
+        p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cpu-x64.zip", "engine-cpu.zip", 25414178ull,
+                    "8d0c4c09d1cca80013fa850309579181b85df4d43909c933170fdebe36fab6f2"},
+                   {gh + "llama-" LLAMA_TAG "-bin-win-vulkan-x64.zip", "engine-vulkan.zip", 39399634ull,
+                    "d8d16d9d2ab25972aaf0f5d71303b85e834ed3f5065c0bf62a9f546ff3102285"}};
+        p.proof = {"llama-server.exe", "ggml-vulkan.dll"};
+        v.push_back(p);
+    }
+    const int cuda = cudaDriverMajor();
+    if (cuda >= 1204) {
+        Pack p; p.id = "cuda"; p.label = "CUDA libraries (NVIDIA)"; p.zip = true;
+        p.note = "Faster on NVIDIA graphics cards. Optional.";
+        if (cuda >= 1305) {
+            p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cuda-13.5-x64.zip", "cuda.zip", 232567297ull,
+                        "6d8437a558a667c05e7b7600f7f2fd894881d8356a9142fe8d6394e7d278f5c8"},
+                       {gh + "cudart-llama-bin-win-cuda-13.5-x64.zip", "cudart.zip", 426314199ull,
+                        "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"}};
+            p.proof = {"ggml-cuda.dll", "cudart64_13.dll", "cublas64_13.dll"};
+        } else {
+            p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cuda-12.4-x64.zip", "cuda.zip", 371650092ull,
+                        "beeafcea1121bfe5c63d5a682b68f64b9d7a9e947e7cf161cf664b75e397f811"},
+                       {gh + "cudart-llama-bin-win-cuda-12.4-x64.zip", "cudart.zip", 391443627ull,
+                        "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"}};
+            p.proof = {"ggml-cuda.dll", "cudart64_12.dll", "cublas64_12.dll"};
+        }
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "model"; p.label = "Inkling-2-Mini (language model)"; p.required = true;
+        p.note = "Thinking Machines Lab, Apache-2.0. Needs about 24 GB of free memory.";
+        p.files = {{hf + "Inkling-2-Mini-IQ4_NL.gguf", "Inkling-2-Mini-IQ4_NL.gguf", 17627940768ull,
+                    "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4"}};
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "vision"; p.label = "Inkling-2-Mini image input";
+        p.note = "Lets the model look at pictures. Optional.";
+        p.files = {{hf + "mmproj-Inkling-2-Mini-Q8_0.gguf", "mmproj-Inkling-2-Mini-Q8_0.gguf", 345910944ull,
+                    "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb"}};
+        v.push_back(p);
+    }
+    return v;
+}
+
+bool packInstalled(const Pack& p) {
+    if (p.zip) {
+        for (auto& f : p.proof) if (!sys::exists(sys::join(sys::runtimeDir(), f))) return false;
+        return true;
+    }
+    for (auto& f : p.files) if (sys::fileSize(sys::join(sys::modelDir(), f.name)) != f.size) return false;
+    return true;
+}
+
+namespace {
+struct Handle { HINTERNET h = nullptr; ~Handle() { if (h) WinHttpCloseHandle(h); } };
+
+class Sha256 {
+public:
+    Sha256() {
+        ok_ = BCryptOpenAlgorithmProvider(&alg_, BCRYPT_SHA256_ALGORITHM, nullptr, 0) == 0 &&
+              BCryptCreateHash(alg_, &h_, nullptr, 0, nullptr, 0, 0) == 0;
+    }
+    ~Sha256() { if (h_) BCryptDestroyHash(h_); if (alg_) BCryptCloseAlgorithmProvider(alg_, 0); }
+    void add(const void* p, size_t n) { if (ok_) ok_ = BCryptHashData(h_, (PUCHAR)p, (ULONG)n, 0) == 0; }
+    std::string hex() {
+        unsigned char d[32];
+        if (!ok_ || BCryptFinishHash(h_, d, 32, 0) != 0) return "";
+        std::string s; char b[3];
+        for (unsigned char c : d) { snprintf(b, sizeof b, "%02x", c); s += b; }
+        return s;
+    }
+private:
+    BCRYPT_ALG_HANDLE alg_ = nullptr; BCRYPT_HASH_HANDLE h_ = nullptr; bool ok_ = false;
+};
+
+bool unzip(const std::string& zip, const std::string& dest, std::string& err) {
+    sys::makeDirs(dest);
+    wchar_t sysdir[MAX_PATH]; GetSystemDirectoryW(sysdir, MAX_PATH);
+    const std::string tar = sys::narrow(sysdir) + "\\tar.exe";     // ships with Windows 10 1803+
+    std::string out; unsigned long code = 1;
+    if (!sys::runCapture(tar, "-xf \"" + zip + "\" -C \"" + dest + "\"", "", out, code, 600000)) {
+        err = "cannot run tar.exe (needs Windows 10 version 1803 or newer)"; return false;
+    }
+    if (code != 0) { err = "could not unpack " + sys::fileName(zip); sys::log("tar: " + out); return false; }
+    return true;
+}
+}  // namespace
+
+Downloader& Downloader::get() { static Downloader d; return d; }
+Downloader::~Downloader() { cancel_ = true; if (th_.joinable()) th_.join(); }
+
+bool Downloader::start(const std::vector<std::string>& ids, std::string& err) {
+    std::lock_guard<std::mutex> g(m_);
+    if (running_) { err = "a download is already running"; return false; }
+    std::vector<Pack> todo;
+    unsigned long long need = 0;
+    for (auto& p : catalog())
+        for (auto& id : ids)
+            if (p.id == id && !packInstalled(p)) { todo.push_back(p); need += p.bytes() * (p.zip ? 3 : 1); break; }
+    if (todo.empty()) { err = "nothing to download: the selected parts are already there"; return false; }
+    sys::makeDirs(sys::modelDir()); sys::makeDirs(sys::dataDir());
+    ULARGE_INTEGER freeBytes = {};
+    if (GetDiskFreeSpaceExW(sys::widen(sys::exeDir()).c_str(), &freeBytes, nullptr, nullptr) && freeBytes.QuadPart < need + 500000000ull) {
+        err = "not enough disk space: about " + sys::humanSize(need) + " needed, " + sys::humanSize(freeBytes.QuadPart) + " free"; return false;
+    }
+    if (th_.joinable()) th_.join();
+    cancel_ = false; have_ = 0; total_ = 0; speed_ = 0; speedAt_ = sys::now(); speedHave_ = 0;
+    for (auto& p : todo) total_ += p.bytes();
+    st_ = DownloadState(); st_.running = true; running_ = true;
+    th_ = std::thread([this, todo] { run(todo); });
+    return true;
+}
+
+DownloadState Downloader::state() {
+    std::lock_guard<std::mutex> g(m_);
+    DownloadState s = st_;
+    s.have = have_; s.total = total_;
+    double t = sys::now();
+    if (s.running && t - speedAt_ >= 1.0) {
+        speed_ = have_ >= speedHave_ ? (double)(have_ - speedHave_) / (t - speedAt_) : 0;
+        speedAt_ = t; speedHave_ = have_;
+    }
+    s.bytesPerSecond = s.running ? speed_ : 0;
+    return s;
+}
+
+void Downloader::run(std::vector<Pack> packs) {
+    std::string err;
+    const std::string work = sys::join(sys::dataDir(), "download");
+    auto phase = [&](const std::string& p, const std::string& f) { std::lock_guard<std::mutex> g(m_); st_.phase = p; st_.file = f; };
+    bool ok = true;
+    for (auto& p : packs) {
+        if (!ok) break;
+        std::vector<std::string> zips;
+        for (auto& f : p.files) {
+            const std::string dest = sys::join(p.zip ? work : sys::modelDir(), f.name);
+            if (sys::exists(dest) && sys::fileSize(dest) == f.size) { have_ += f.size; }
+            else {
+                phase("Downloading", f.name);
+                const unsigned long long before = have_;
+                ok = false;
+                for (int attempt = 0; attempt < 5 && !ok && !cancel_; attempt++) {
+                    if (attempt) Sleep(2000);
+                    have_ = before;                          // the partial file is counted again on resume
+                    ok = fetch(f, dest, err);
+                }
+                if (!ok) { err = f.name + ": " + (cancel_ ? "cancelled" : err); break; }
+            }
+            zips.push_back(dest);
+        }
+        if (ok && p.zip) {
+            phase("Installing", p.label);
+            const std::string staged = sys::join(work, "x_" + p.id);
+            sys::removeTree(staged);
+            for (auto& z : zips) if (!(ok = unzip(z, staged, err))) break;
+            if (ok) {
+                std::vector<std::string> files;
+                sys::listFiles(staged, files, 4);
+                sys::makeDirs(sys::runtimeDir());
+                for (auto& rel : files) {
+                    const std::string from = sys::join(staged, rel), to = sys::join(sys::runtimeDir(), sys::fileName(rel));
+                    if (!MoveFileExW(sys::widen(from).c_str(), sys::widen(to).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                        // an identical file that the running engine holds open is fine
+                        if (sys::fileSize(from) == sys::fileSize(to)) continue;
+                        ok = false; err = "cannot replace " + sys::fileName(rel) + ": stop the model and try again"; break;
+                    }
+                }
+            }
+            sys::removeTree(staged);
+            if (ok) for (auto& z : zips) sys::removeFile(z);
+        }
+    }
+    std::lock_guard<std::mutex> g(m_);
+    st_.running = false; st_.done = ok; st_.failed = !ok; st_.error = ok ? "" : err;
+    if (!ok) sys::log("download failed: " + err);
+    running_ = false;
+}
+
+// Downloads to <dest>.part (resuming), verifies the checksum, then renames to dest.
+bool Downloader::fetch(const PackFile& f, const std::string& dest, std::string& err) {
+    const std::string part = dest + ".part";
+    sys::makeDirs(dest.substr(0, dest.find_last_of('\\')));
+    unsigned long long got = sys::fileSize(part);
+    if (got > f.size) { sys::removeFile(part); got = 0; }
+    Sha256 sha;
+    std::vector<char> buf(1 << 20);
+    if (got) {                                       // hash what is already on disk
+        FILE* r = _wfopen(sys::widen(part).c_str(), L"rb");
+        if (!r) { err = "cannot read the partial file"; return false; }
+        { std::lock_guard<std::mutex> g(m_); st_.phase = "Checking partial file"; }
+        size_t n;
+        while (!cancel_ && (n = fread(buf.data(), 1, buf.size(), r)) > 0) { sha.add(buf.data(), n); have_ += n; }
+        fclose(r);
+        if (cancel_) return false;
+        { std::lock_guard<std::mutex> g(m_); st_.phase = "Downloading"; }
+    }
+    if (got < f.size) {
+        std::wstring url = sys::widen(f.url);
+        URL_COMPONENTSW uc = {}; uc.dwStructSize = sizeof uc;
+        wchar_t host[256], path[4096];
+        uc.lpszHostName = host; uc.dwHostNameLength = 256; uc.lpszUrlPath = path; uc.dwUrlPathLength = 4096;
+        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) { err = "bad url"; return false; }
+        Handle session, conn, req;
+        session.h = WinHttpOpen(L"DopplersLLMPlay/0.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
+        if (session.h) { WinHttpSetTimeouts(session.h, 15000, 15000, 30000, 60000); conn.h = WinHttpConnect(session.h, host, uc.nPort, 0); }
+        if (conn.h) req.h = WinHttpOpenRequest(conn.h, L"GET", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+        if (!req.h) { err = "cannot open the connection"; return false; }
+        std::wstring hdr = got ? L"Range: bytes=" + std::to_wstring(got) + L"-\r\n" : L"";
+        if (!WinHttpSendRequest(req.h, hdr.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdr.c_str(), hdr.empty() ? 0 : (DWORD)-1L,
+                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(req.h, nullptr)) {
+            err = "request failed (" + std::to_string(GetLastError()) + ")"; return false;
+        }
+        DWORD code = 0, len = sizeof code;
+        WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &len, nullptr);
+        if (got && code == 200) { sys::removeFile(part); err = "the server ignored the resume request"; return false; }
+        if (code != 200 && code != 206) { err = "HTTP " + std::to_string(code); return false; }
+        FILE* out = _wfopen(sys::widen(part).c_str(), got ? L"ab" : L"wb");
+        if (!out) { err = "cannot write " + part; return false; }
+        bool ok = true;
+        while (!cancel_) {
+            DWORD n = 0;
+            if (!WinHttpReadData(req.h, buf.data(), (DWORD)buf.size(), &n)) { err = "connection lost"; ok = false; break; }
+            if (!n) break;
+            if (fwrite(buf.data(), 1, n, out) != n) { err = "disk write failed (disk full?)"; ok = false; break; }
+            sha.add(buf.data(), n); got += n; have_ += n;
+        }
+        if (fclose(out) != 0) { err = "disk write failed (disk full?)"; ok = false; }
+        if (cancel_ || !ok) return false;
+    }
+    if (got != f.size) { err = "incomplete download"; return false; }
+    if (!f.sha256.empty() && sha.hex() != f.sha256) { sys::removeFile(part); err = "checksum mismatch, the file was removed"; return false; }
+    if (!MoveFileExW(sys::widen(part).c_str(), sys::widen(dest).c_str(), MOVEFILE_REPLACE_EXISTING)) { err = "rename failed"; return false; }
+    return true;
+}

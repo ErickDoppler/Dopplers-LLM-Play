@@ -1,0 +1,66 @@
+// Dopplers LLM Play: starts the web server and shows it in a window (or serves only, with --serve).
+#include "core/chats.h"
+#include "core/download.h"
+#include "core/engine.h"
+#include "core/settings.h"
+#include "ui/window.h"
+#include "util/sys.h"
+#include "web/server.h"
+#include <shellapi.h>
+#include <cstdio>
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    bool serve = false;
+    int port = 0;
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; i < argc; i++) {
+        const std::string a = sys::narrow(argv[i]);
+        if (a == "--serve") serve = true;
+        else if (a == "--port" && i + 1 < argc) port = atoi(sys::narrow(argv[++i]).c_str());
+    }
+    LocalFree(argv);
+    SetProcessDPIAware();
+
+    // one instance per folder: they would share the chat files
+    const std::string folder = sys::lower(sys::exeDir());
+    unsigned long long h = 1469598103934665603ull;
+    for (unsigned char c : folder) h = (h ^ c) * 1099511628211ull;
+    HANDLE once = CreateMutexW(nullptr, TRUE, (L"Local\\DopplersLLMPlay-" + std::to_wstring(h)).c_str());
+    if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND w = FindWindowW(L"DopplersLLMPlay", nullptr);
+        if (w) { ShowWindow(w, SW_RESTORE); SetForegroundWindow(w); }
+        else if (!serve) MessageBoxW(nullptr, L"Dopplers LLM Play is already running.", L"Dopplers LLM Play", MB_ICONINFORMATION);
+        return 1;
+    }
+
+    WSADATA wd;
+    WSAStartup(MAKEWORD(2, 2), &wd);
+    for (const std::string& d : {sys::dataDir(), sys::modelDir(), sys::outputDir()}) sys::makeDirs(d);
+    if (!sys::isDir(sys::dataDir())) {
+        MessageBoxW(nullptr, L"The app folder is not writable. Move Dopplers LLM Play to a folder you can write to.", L"Dopplers LLM Play", MB_ICONERROR);
+        return 1;
+    }
+    std::string err;
+    Chats::get().start();
+    if (!WebServer::get().start(port ? port : Settings::get().num("port"), err)) {
+        MessageBoxW(nullptr, sys::widen("The web server cannot start: " + err).c_str(), L"Dopplers LLM Play", MB_ICONERROR);
+        Chats::get().shutdown();
+        return 1;
+    }
+    int rc = 0;
+    if (serve) {                    // no window: write the address for scripts and wait until the process is ended
+        const std::string url = WebServer::get().url() + "\n";
+        sys::writeFile(sys::join(sys::dataDir(), "logs\\url.txt"), url);
+        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        DWORD n;
+        if (out && out != INVALID_HANDLE_VALUE) WriteFile(out, url.data(), (DWORD)url.size(), &n, nullptr);
+        Sleep(INFINITE);
+    } else rc = runWindow(WebServer::get().url(), WebServer::get().origin());
+
+    WebServer::get().stop();
+    Chats::get().shutdown();
+    Downloader::get().cancel();
+    Engine::get().stop();
+    return rc;
+}

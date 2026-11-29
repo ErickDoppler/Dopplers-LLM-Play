@@ -1,0 +1,189 @@
+#include "util/sys.h"
+#include <bcrypt.h>
+#include <shellapi.h>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+namespace sys {
+
+std::wstring widen(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    std::wstring w(n, 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+std::string narrow(const std::wstring& w) {
+    if (w.empty()) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, 0);
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+std::string exeDir() {
+    static const std::string d = [] {
+        wchar_t buf[MAX_PATH * 4];
+        DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH * 4);
+        std::wstring p(buf, n);
+        return narrow(p.substr(0, p.find_last_of(L"\\/")));
+    }();
+    return d;
+}
+std::string join(const std::string& a, const std::string& b) {
+    if (a.empty()) return b;
+    if (b.empty()) return a;
+    std::string r = (a.back() == '\\' || a.back() == '/') ? a + b : a + "\\" + b;
+    for (char& c : r) if (c == '/') c = '\\';
+    return r;
+}
+std::string dataDir() { return join(exeDir(), "DATA"); }
+std::string modelDir() { return join(exeDir(), "MODEL"); }
+std::string outputDir() { return join(exeDir(), "OUTPUT"); }
+std::string runtimeDir() { return join(dataDir(), "runtime"); }
+std::string fileName(const std::string& p) {
+    size_t k = p.find_last_of("\\/");
+    return k == std::string::npos ? p : p.substr(k + 1);
+}
+std::string lower(std::string s) { for (auto& c : s) if (c >= 'A' && c <= 'Z') c += 32; return s; }
+std::string trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+bool exists(const std::string& p) { return GetFileAttributesW(widen(p).c_str()) != INVALID_FILE_ATTRIBUTES; }
+bool isDir(const std::string& p) {
+    DWORD a = GetFileAttributesW(widen(p).c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+bool makeDirs(const std::string& p) {
+    std::wstring w = widen(p);
+    for (size_t i = 1; i <= w.size(); i++) {
+        if (i == w.size() || w[i] == L'\\' || w[i] == L'/') {
+            std::wstring part = w.substr(0, i);
+            if (part.size() == 2 && part[1] == L':') continue;
+            CreateDirectoryW(part.c_str(), nullptr);
+        }
+    }
+    return isDir(p);
+}
+bool readFile(const std::string& p, std::string& out) {
+    FILE* f = _wfopen(widen(p).c_str(), L"rb");
+    if (!f) return false;
+    _fseeki64(f, 0, SEEK_END); long long n = _ftelli64(f); _fseeki64(f, 0, SEEK_SET);
+    out.resize(n > 0 ? (size_t)n : 0);
+    bool ok = n <= 0 || fread(&out[0], 1, (size_t)n, f) == (size_t)n;
+    fclose(f); return ok;
+}
+bool writeFile(const std::string& p, const std::string& data) {
+    size_t k = p.find_last_of("\\/");
+    if (k != std::string::npos) makeDirs(p.substr(0, k));
+    const std::string tmp = p + ".tmp";
+    FILE* f = _wfopen(widen(tmp).c_str(), L"wb");
+    if (!f) return false;
+    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    ok = fclose(f) == 0 && ok;
+    if (ok) ok = MoveFileExW(widen(tmp).c_str(), widen(p).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) DeleteFileW(widen(tmp).c_str());
+    return ok;
+}
+bool removeFile(const std::string& p) { return DeleteFileW(widen(p).c_str()) != 0; }
+void removeTree(const std::string& dir) {
+    std::wstring w = widen(dir); w.push_back(0);
+    SHFILEOPSTRUCTW op = {}; op.wFunc = FO_DELETE; op.pFrom = w.c_str();
+    op.fFlags = FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    SHFileOperationW(&op);
+}
+unsigned long long fileSize(const std::string& p) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(widen(p).c_str(), GetFileExInfoStandard, &d)) return 0;
+    return ((unsigned long long)d.nFileSizeHigh << 32) | d.nFileSizeLow;
+}
+static void walk(const std::wstring& root, const std::wstring& rel, std::vector<std::string>& out, int depth) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((root + (rel.empty() ? L"" : L"\\" + rel) + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        std::wstring name = fd.cFileName;
+        if (name == L"." || name == L"..") continue;
+        std::wstring r = rel.empty() ? name : rel + L"/" + name;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth > 0 && name[0] != L'.' && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) walk(root, r, out, depth - 1);
+        } else out.push_back(narrow(r));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+void listFiles(const std::string& root, std::vector<std::string>& out, int maxDepth) { walk(widen(root), L"", out, maxDepth); }
+std::string timestamp() {
+    SYSTEMTIME t; GetLocalTime(&t);
+    char b[32];
+    snprintf(b, sizeof b, "%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return b;
+}
+double now() {
+    LARGE_INTEGER f, c; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c);
+    return (double)c.QuadPart / (double)f.QuadPart;
+}
+unsigned long long epoch() {
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    unsigned long long t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    return t / 10000000ull - 11644473600ull;
+}
+std::string humanSize(unsigned long long n) {
+    char b[32];
+    if (n >= 1000000000ull) snprintf(b, sizeof b, "%.1f GB", n / 1e9);
+    else if (n >= 1000000ull) snprintf(b, sizeof b, "%.0f MB", n / 1e6);
+    else snprintf(b, sizeof b, "%.0f KB", n / 1e3);
+    return b;
+}
+std::string randomHex(int bytes) {
+    std::vector<unsigned char> v(bytes);
+    if (BCryptGenRandom(nullptr, v.data(), (ULONG)v.size(), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) abort();
+    std::string s; char h[3];
+    for (unsigned char c : v) { snprintf(h, sizeof h, "%02x", c); s += h; }
+    return s;
+}
+std::string base64(const std::string& d) {
+    static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o; o.reserve((d.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < d.size(); i += 3) {
+        unsigned v = (unsigned char)d[i] << 16;
+        if (i + 1 < d.size()) v |= (unsigned char)d[i + 1] << 8;
+        if (i + 2 < d.size()) v |= (unsigned char)d[i + 2];
+        o += t[v >> 18]; o += t[(v >> 12) & 63];
+        o += i + 1 < d.size() ? t[(v >> 6) & 63] : '=';
+        o += i + 2 < d.size() ? t[v & 63] : '=';
+    }
+    return o;
+}
+bool runCapture(const std::string& exe, const std::string& args, const std::string& cwd, std::string& out,
+                unsigned long& exitCode, unsigned long timeoutMs) {
+    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return false;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = wr; si.hStdError = wr;
+    PROCESS_INFORMATION pi = {};
+    std::wstring cl = widen("\"" + exe + "\" " + args), wcwd = widen(cwd);
+    BOOL ok = CreateProcessW(widen(exe).c_str(), &cl[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                             cwd.empty() ? nullptr : wcwd.c_str(), &si, &pi);
+    CloseHandle(wr);
+    if (!ok) { CloseHandle(rd); return false; }
+    std::thread reader([&] { char buf[4096]; DWORD n; while (ReadFile(rd, buf, sizeof buf, &n, nullptr) && n) out.append(buf, n); });
+    bool done = WaitForSingleObject(pi.hProcess, timeoutMs) == WAIT_OBJECT_0;
+    if (!done) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }
+    reader.join();
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread); CloseHandle(rd);
+    return done;
+}
+void log(const std::string& line) {
+    static std::mutex m;
+    std::lock_guard<std::mutex> g(m);
+    makeDirs(join(dataDir(), "logs"));
+    FILE* f = _wfopen(widen(join(dataDir(), "logs\\app.log")).c_str(), L"ab");
+    if (!f) return;
+    fprintf(f, "%s %s\r\n", timestamp().c_str(), line.c_str());
+    fclose(f);
+}
+
+}  // namespace sys
