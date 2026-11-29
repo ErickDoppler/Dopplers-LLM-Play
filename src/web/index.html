@@ -2,34 +2,47 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Dopplers LLM Play</title>
 <style>
-:root{--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b}
+:root{color-scheme:dark;--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b;--lw:260px;--rw:260px}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif;overscroll-behavior:none}
 button,select,textarea,input{font:inherit;color:inherit}
 button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
 button:hover{border-color:var(--acc)}
 button:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-select,input{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
-#app{display:flex;height:100%;overflow:hidden}
-aside{background:var(--panel);display:flex;flex-direction:column;min-width:0;flex:none}
-#left{width:250px;border-right:1px solid var(--line)}
-#right{width:260px;border-left:1px solid var(--line)}
+select,input,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+[hidden]{display:none!important}
+#app{display:flex;height:100%;height:100dvh;overflow:hidden}
+aside{background:var(--panel);display:flex;flex-direction:column;min-width:0;flex:none;position:relative}
+#left{width:var(--lw);border-right:1px solid var(--line)}
+#right{width:var(--rw);border-left:1px solid var(--line)}
 aside.closed{display:none}
-.pad{padding:10px}
+.grip{position:absolute;top:0;bottom:0;width:7px;cursor:col-resize;z-index:2;touch-action:none}
+#left .grip{right:-4px}#right .grip{left:-4px}
+.grip:hover,.grip.drag{background:#5b8cff55}
+.pad{padding:10px;display:flex;gap:8px}
 #chats{overflow:auto;flex:1;padding:0 8px}
-.item{padding:7px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.item:hover{background:var(--panel2)}
+.item,.group{display:flex;align-items:center;gap:6px;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.item{padding:7px 4px 7px 10px}
+.item span,.group span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item:hover,.group:hover{background:var(--panel2)}
 .item.on{background:var(--panel2);box-shadow:inset 3px 0 var(--acc)}
-.item.busy::after{content:" •";color:var(--ok)}
+.item.busy span::after{content:" •";color:var(--ok)}
+.group{padding:8px 4px 4px 4px;color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.05em}
+.group.drop{outline:1px dashed var(--acc)}
+.inner{padding-left:12px}
+.more{border:0;background:none;padding:0 6px;color:var(--dim);visibility:hidden}
+.item:hover .more,.group:hover .more{visibility:visible}
+@media (hover:none){.more{display:none}}
 main{flex:1;display:flex;flex-direction:column;min-width:0}
-header{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+header{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
 #status{flex:1;color:var(--dim);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--dim);margin-right:7px}
 .dot.ready{background:var(--ok)}.dot.starting{background:#ffc53d}.dot.failed{background:var(--bad)}
+#who{color:var(--dim);font-size:13px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #scroll{flex:1;overflow:auto}
 #msgs{max-width:860px;margin:0 auto;padding:18px 16px}
 .msg{margin:0 0 18px}
@@ -44,18 +57,18 @@ header{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1
 pre button{position:absolute;right:6px;top:6px;font-size:12px;padding:1px 8px}
 details{color:var(--dim);font-size:13.5px;margin-bottom:6px}
 details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:10px;max-height:300px;overflow:auto}
-.meta{color:var(--dim);font-size:12px;display:flex;gap:10px;align-items:center}
+.meta{color:var(--dim);font-size:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .meta button{font-size:12px;padding:0 8px}
 .err{color:var(--bad)}
 .att{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
-.att img{max-width:220px;max-height:180px;border-radius:8px;border:1px solid var(--line)}
-.chip{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 10px;font-size:13px}
+.att img{max-width:min(220px,70vw);max-height:180px;border-radius:8px;border:1px solid var(--line)}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 10px;font-size:13px;text-decoration:none}
 .chip b{cursor:pointer;margin-left:6px}
-#composer{border-top:1px solid var(--line);padding:10px 12px}
+#composer{border-top:1px solid var(--line);padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
 #box{max-width:860px;margin:0 auto}
 #row{display:flex;gap:8px;align-items:flex-end}
-textarea{flex:1;resize:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-height:220px}
-textarea:focus{outline:1px solid var(--acc)}
+#text{flex:1;min-width:0;resize:none;background:var(--panel);border-radius:12px;padding:10px 12px;max-height:220px}
+#text:focus{outline:1px solid var(--acc)}
 .sec{padding:10px 12px 4px;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
 #tasks,#arts{overflow:auto;padding:0 10px}
 #tasks{max-height:50%}
@@ -64,34 +77,48 @@ textarea:focus{outline:1px solid var(--acc)}
 .task small{color:var(--dim);display:block}
 .bar{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:5px 0}
 .bar i{display:block;height:100%;background:var(--acc)}
-#modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
-#modal.on{display:flex}
-#dlg{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:600px;max-width:100%;max-height:100%;overflow:auto;padding:18px 20px}
-#dlg h2{margin:0 0 8px;font-size:18px}
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+.dlg{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:600px;max-width:100%;max-height:100%;overflow:auto;padding:18px 20px}
+.dlg.small{width:380px}
+.dlg h2{margin:0 0 8px;font-size:18px}
+.dlg h4{margin:16px 0 4px}
 .pack{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .pack small{color:var(--dim);display:block}
 .field{display:flex;gap:10px;align-items:center;margin:8px 0}
-.field label{width:110px;color:var(--dim)}
+.field label{width:110px;color:var(--dim);flex:none}
 .field select,.field input{flex:1;min-width:0}
 .right{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+#menu{position:fixed;z-index:20;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:5px;min-width:170px;max-width:80vw;max-height:80vh;overflow:auto;box-shadow:0 8px 30px #000a}
+#menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#menu button:hover{background:var(--line)}
+#menu .head{padding:4px 12px;color:var(--dim);font-size:12px}
+#shade{display:none}
 @media (max-width:760px){
- aside{position:fixed;top:0;bottom:0;z-index:5;box-shadow:0 0 30px #000}
+ aside{position:fixed;top:0;bottom:0;z-index:5;box-shadow:0 0 30px #000;width:min(82vw,320px)!important}
  #left{left:0}#right{right:0}
+ .grip{display:none}
+ #shade.on{display:block;position:fixed;inset:0;background:#0007;z-index:4}
+ #effort{max-width:78px}
+ header{padding:8px}
+ #who{display:none}
 }
 </style>
 </head>
 <body>
 <div id="app">
- <aside id="left">
-  <div class="pad"><button class="primary" id="new" style="width:100%">+ New chat</button></div>
+ <aside id="left" hidden>
+  <div class="pad"><button class="primary" id="new" style="flex:1">+ New chat</button><button id="newGroup" title="New group">&#128193;+</button></div>
   <div id="chats"></div>
-  <div class="pad"><button id="openSetup" style="width:100%">Setup and settings</button></div>
+  <div class="pad"><button id="openSetup" style="flex:1" hidden>Setup and settings</button></div>
+  <div class="grip" data-side="l"></div>
  </aside>
  <main>
   <header>
-   <button id="tLeft" title="Chats">&#9776;</button>
+   <button id="tLeft" title="Chats" hidden>&#9776;</button>
    <div id="status">Connecting...</div>
-   <button id="power">Load model</button>
+   <button id="power" hidden>Load model</button>
+   <span id="who"></span>
+   <button id="login" hidden>Log in</button>
    <button id="tRight" title="Tasks and artifacts">&#9783;</button>
   </header>
   <div id="scroll"><div id="msgs"></div></div>
@@ -100,7 +127,7 @@ textarea:focus{outline:1px solid var(--acc)}
    <div id="row">
     <button id="attach" title="Attach pictures or text files">+</button>
     <input type="file" id="file" multiple hidden>
-    <textarea id="text" rows="1" placeholder="Message (Enter sends, Shift+Enter makes a new line)"></textarea>
+    <textarea id="text" rows="1" placeholder="Message"></textarea>
     <select id="effort" title="How long the model thinks before answering">
      <option value="auto">think: auto</option><option value="none">none</option><option value="low">low</option>
      <option value="medium">medium</option><option value="high">high</option><option value="max">max</option>
@@ -110,17 +137,22 @@ textarea:focus{outline:1px solid var(--acc)}
   </div></div>
  </main>
  <aside id="right">
+  <div class="grip" data-side="r"></div>
   <div class="sec">Running tasks</div><div id="tasks"></div>
   <div class="sec">Artifacts</div><div id="arts">Files the assistant makes will be listed here.</div>
  </aside>
 </div>
-<div id="modal"><div id="dlg">
+<div id="shade"></div>
+<div id="menu" hidden></div>
+
+<div class="modal" id="setup" hidden><div class="dlg">
  <h2>Setup and settings</h2>
  <div id="pcinfo" class="meta"></div>
  <div id="vc" class="err"></div>
  <div id="packs"></div>
  <div id="dlbox"></div>
  <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div>
+ <h4>Model</h4>
  <div class="field"><label>Model</label><select id="model"></select></div>
  <div class="field"><label>Run on</label><select id="backend">
   <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
@@ -129,24 +161,195 @@ textarea:focus{outline:1px solid var(--acc)}
   <option value="0">Automatic (from free memory)</option><option value="8192">8 K</option><option value="16384">16 K</option>
   <option value="32768">32 K</option><option value="65536">64 K</option><option value="131072">128 K</option>
   <option value="262144">256 K</option><option value="524288">512 K</option></select></div>
+ <h4>Web access</h4>
+ <div class="field"><label>Who can reach</label><select id="web">
+  <option value="off">Off</option><option value="local">Browsers on this PC</option><option value="network">Network and internet</option></select></div>
+ <div class="field"><label>Port</label><input id="web_port" type="number" min="1" max="65535"></div>
+ <div class="field"><label>Encryption</label><select id="web_tls">
+  <option value="on">HTTPS</option><option value="off">Plain HTTP (this PC only, behind a reverse proxy)</option></select></div>
+ <div class="field"><label>Anonymous</label><select id="anonymous">
+  <option value="on">Visitors may chat without logging in</option><option value="off">Everybody must log in</option></select></div>
+ <div id="webinfo" class="meta" style="display:block"></div>
+ <div class="right"><button id="users">Manage users...</button></div>
  <div class="right"><button id="close">Close</button></div>
 </div></div>
+
+<div class="modal" id="loginBox" hidden><form class="dlg small" id="loginForm">
+ <h2>Log in</h2>
+ <div class="field"><label>User</label><input id="luser" autocomplete="username" required maxlength="32"></div>
+ <div class="field"><label>Password</label><input id="lpass" type="password" autocomplete="current-password" required></div>
+ <div id="lerr" class="err"></div>
+ <div class="right"><button type="button" id="lcancel">Cancel</button><button class="primary">Log in</button></div>
+</form></div>
+
+<div class="modal" id="askBox" hidden><form class="dlg small" id="askForm">
+ <h2 id="askTitle"></h2>
+ <div class="field"><input id="askInput" maxlength="80"></div>
+ <div class="right"><button type="button" id="askNo">Cancel</button><button class="primary" id="askYes">OK</button></div>
+</form></div>
+
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-let chatId = localStorageGet("chat"), rev = 0, chat = null, state = null, pending = [], live = null, asked = false, timer = 0;
+const narrow = () => matchMedia("(max-width:760px)").matches;
+const store = {
+  get(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+let state = null, me = null, chatId = "", rev = 0, chat = null, pending = [], live = null, asked = false, timer = 0;
+let anon = "";            // anonymous visitors: kept in memory only, so a reload starts afresh
+let generation = 0;       // changes at every login or logout, late answers are ignored
+let listKey = "";
 
-function localStorageGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
-function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-
-async function post(path, body, raw) {
-  const r = await fetch(path, { method: "POST", headers: { "X-Play": "1" }, body: raw ? body : JSON.stringify(body || {}) });
+// ---------- server ----------
+const headers = () => anon ? { "X-Play": "1", "X-Anon": anon } : { "X-Play": "1" };
+async function request(path, options) {
+  const r = await fetch(path, options);
   const j = await r.json().catch(() => ({ error: "request failed" }));
   if (!r.ok) throw new Error(j.error || "request failed");
   return j;
 }
-const act = (fn) => async (...a) => { try { await fn(...a); poll(); } catch (e) { alert(e.message); } };
+const post = (path, body, raw) => request(path, { method: "POST", headers: headers(), body: raw ? body : JSON.stringify(body || {}) });
+const act = fn => async (...a) => { try { await fn(...a); poll(); } catch (e) { await tell(e.message); } };
+
+// MD5 of the UTF-8 text, as the server stores passwords
+function md5(str) {
+  const b = new TextEncoder().encode(str), len = b.length, n = ((len + 8) >> 6) + 1, w = new Uint32Array(n * 16);
+  for (let i = 0; i < len; i++) w[i >> 2] |= b[i] << ((i % 4) * 8);
+  w[len >> 2] |= 0x80 << ((len % 4) * 8);
+  w[n * 16 - 2] = (len * 8) >>> 0; w[n * 16 - 1] = Math.floor(len / 0x20000000);
+  const S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+  for (let o = 0; o < w.length; o += 16) {
+    let [A, B, C, D] = h;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) + w[o + g]) | 0;
+      const s = S[(i >> 4) * 4 + (i % 4)];
+      A = D; D = C; C = B; B = (B + ((F << s) | (F >>> (32 - s)))) | 0;
+    }
+    h[0] = (h[0] + A) | 0; h[1] = (h[1] + B) | 0; h[2] = (h[2] + C) | 0; h[3] = (h[3] + D) | 0;
+  }
+  return h.map(v => [0, 8, 16, 24].map(s => ((v >>> s) & 255).toString(16).padStart(2, "0")).join("")).join("");
+}
+
+// ---------- small dialogs ----------
+function dialog(title, value, yes, input) {
+  return new Promise(resolve => {
+    $("askTitle").textContent = title; $("askInput").hidden = !input; $("askInput").value = value || "";
+    $("askYes").textContent = yes; $("askNo").hidden = yes === "Close"; $("askBox").hidden = false;
+    if (input) { $("askInput").focus(); $("askInput").select(); } else $("askYes").focus();
+    const end = v => { $("askBox").hidden = true; resolve(v); };
+    $("askForm").onsubmit = e => { e.preventDefault(); end(input ? $("askInput").value.trim() || null : true); };
+    $("askNo").onclick = () => end(null);
+  });
+}
+const prompt_ = (title, value) => dialog(title, value, "OK", true);
+const confirm_ = (title, yes) => dialog(title, "", yes, false);
+const tell = text => dialog(text, "", "Close", false);
+
+// ---------- context menu: right click, long press, or the dots ----------
+let menuOpened = 0;
+function showMenu(x, y, entries, head) {
+  const m = $("menu"); m.textContent = ""; m.hidden = false; menuOpened = Date.now();
+  if (head) m.append(el("div", "head", head));
+  for (const [label, fn] of entries) {
+    const b = el("button", "", label);
+    b.onclick = ev => { ev.stopPropagation(); m.hidden = true; fn(x, y); };
+    m.append(b);
+  }
+  m.style.left = Math.max(6, Math.min(x, innerWidth - m.offsetWidth - 6)) + "px";
+  m.style.top = Math.max(6, Math.min(y, innerHeight - m.offsetHeight - 6)) + "px";
+}
+const closeMenu = () => { $("menu").hidden = true; };
+document.addEventListener("pointerdown", e => { if (!$("menu").hidden && !$("menu").contains(e.target)) closeMenu(); }, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMenu(); $("askNo").click(); $("loginBox").hidden = true; $("setup").hidden = true; } });
+
+function withMenu(node, menu) {
+  let hold = 0, held = false, x0 = 0, y0 = 0;
+  node.oncontextmenu = e => { e.preventDefault(); clearTimeout(hold); if (Date.now() - menuOpened > 400) menu(e.clientX, e.clientY); };
+  node.addEventListener("touchstart", e => {
+    const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; held = false;
+    hold = setTimeout(() => { held = true; menu(x0, y0); }, 500);
+  }, { passive: true });
+  node.addEventListener("touchmove", e => { const t = e.touches[0]; if (Math.abs(t.clientX - x0) > 10 || Math.abs(t.clientY - y0) > 10) clearTimeout(hold); }, { passive: true });
+  node.addEventListener("touchend", e => { clearTimeout(hold); if (held) e.preventDefault(); });
+  node.addEventListener("touchcancel", () => clearTimeout(hold));
+  const dots = el("button", "more", "⋯");
+  dots.onclick = e => { e.stopPropagation(); const r = dots.getBoundingClientRect(); menu(r.left, r.bottom); };
+  node.append(dots);
+}
+
+// ---------- chat list ----------
+const chatAction = act(async body => {
+  const j = await post("/api/chat", body);
+  listKey = "";
+  if (body.action === "fork") open(j.id);
+  if (body.action === "delete" && body.id === chatId) { chatId = ""; chat = null; $("msgs").textContent = ""; }
+});
+const groupAction = act(async body => { await post("/api/group", body); listKey = ""; });
+async function moveMenu(c, x, y) {
+  const to = group => chatAction({ action: "move", id: c.id, group });
+  const entries = (state.groups || []).filter(g => g !== c.group).map(g => [g, () => to(g)]);
+  if (c.group) entries.push(["(no group)", () => to("")]);
+  entries.push(["New group...", async () => { const g = await prompt_("Name of the new group"); if (g) to(g); }]);
+  showMenu(x, y, entries, "Move to");
+}
+function chatMenu(c, x, y) {
+  showMenu(x, y, [
+    ["Rename", async () => { const t = await prompt_("New name of the chat", c.title); if (t) chatAction({ action: "rename", id: c.id, title: t }); }],
+    ["Move to group ▸", (a, b) => moveMenu(c, a, b)],
+    ["Fork", () => chatAction({ action: "fork", id: c.id })],
+    ["Delete", async () => { if (await confirm_("Delete the chat \"" + c.title + "\"? This cannot be undone.", "Delete")) chatAction({ action: "delete", id: c.id }); }]
+  ]);
+}
+function groupMenu(g, x, y) {
+  showMenu(x, y, [
+    ["New chat here", () => newChat(g)],
+    ["Rename group", async () => { const t = await prompt_("New name of the group", g); if (t && t !== g) groupAction({ action: "rename", name: g, to: t }); }],
+    ["Delete group (keeps the chats)", async () => { if (await confirm_("Delete the group \"" + g + "\"? Its chats stay.", "Delete group")) groupAction({ action: "delete", name: g }); }]
+  ]);
+}
+function collapsed() { try { return JSON.parse(store.get("closed:" + me.name) || "[]"); } catch (e) { return []; } }
+function chatNode(c) {
+  const d = el("div", "item" + (c.id === chatId ? " on" : "") + (c.busy ? " busy" : ""));
+  d.append(el("span", "", c.title)); d.title = c.title; d.draggable = true;
+  d.onclick = () => open(c.id);
+  d.ondragstart = e => e.dataTransfer.setData("text/chat", c.id);
+  withMenu(d, (x, y) => chatMenu(c, x, y));
+  return d;
+}
+function dropTarget(node, group) {
+  node.ondragover = e => { if (e.dataTransfer.types.includes("text/chat")) { e.preventDefault(); e.stopPropagation(); node.classList.add("drop"); } };
+  node.ondragleave = () => node.classList.remove("drop");
+  node.ondrop = e => {
+    const id = e.dataTransfer.getData("text/chat"); node.classList.remove("drop");
+    if (!id) return;
+    e.preventDefault(); e.stopPropagation(); chatAction({ action: "move", id, group });
+  };
+}
+function renderList() {
+  const key = JSON.stringify([me.name, chatId, state.chats, state.groups]);
+  if (key === listKey || !$("menu").hidden) return;
+  listKey = key;
+  const list = $("chats"); list.textContent = "";
+  const closed = collapsed();
+  for (const g of state.groups || []) {
+    const head = el("div", "group"), shut = closed.includes(g);
+    head.append(el("span", "", (shut ? "▸ " : "▾ ") + g));
+    head.onclick = () => { const now = collapsed(); store.set("closed:" + me.name, JSON.stringify(shut ? now.filter(x => x !== g) : now.concat(g))); listKey = ""; renderList(); };
+    withMenu(head, (x, y) => groupMenu(g, x, y)); dropTarget(head, g); list.append(head);
+    if (!shut) { const inner = el("div", "inner"); for (const c of state.chats.filter(c => c.group === g)) inner.append(chatNode(c)); list.append(inner); }
+  }
+  const loose = state.chats.filter(c => !c.group);
+  if (state.groups && state.groups.length) { const h = el("div", "group"); h.append(el("span", "", "Chats")); dropTarget(h, ""); list.append(h); }
+  for (const c of loose) list.append(chatNode(c));
+}
 
 // ---------- a small, safe markdown: everything is inserted as text ----------
 function inline(parent, s) {
@@ -182,19 +385,21 @@ function markdown(box, src) {
   });
 }
 function copy(text, button) {
-  navigator.clipboard.writeText(text).then(() => { const t = button.textContent; button.textContent = "Copied"; setTimeout(() => button.textContent = t, 1200); });
+  const done = () => { const t = button.textContent; button.textContent = "Copied"; setTimeout(() => button.textContent = t, 1200); };
+  const old = () => { const a = el("textarea"); a.value = text; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); done(); };
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, old); else old();
 }
 
 function attachments(files) {
   const box = el("div", "att");
   for (const f of files) {
-    const url = "/file/" + f.split("/").map(encodeURIComponent).join("/"), name = f.replace(/^uploads\/\d+-\d+-[0-9a-f]+-/, "");
+    const url = "/file/" + f.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : ""), name = f.replace(/^uploads\/\d+-\d+-[0-9a-f]+-/, "");
     if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f)) { const i = el("img"); i.src = url; i.alt = name; box.append(i); }
     else { const a = el("a", "chip", name); a.href = url; a.download = name; a.style.color = "inherit"; box.append(a); }
   }
   return box;
 }
-function messageNode(m) {
+function messageNode(m, index) {
   const d = el("div", "msg " + m.role), body = el("div", "body");
   if (m.files && m.files.length) d.append(attachments(m.files));
   if (m.role === "user") { body.textContent = m.text; d.append(body); return d; }
@@ -206,7 +411,9 @@ function messageNode(m) {
   if (m.tokens) parts.push(m.tokens + " tokens, " + (m.speed || 0).toFixed(1) + " per second");
   if (m.seconds) parts.push(m.seconds.toFixed(0) + " s");
   const b = el("button", "", "Copy"); b.onclick = () => copy(m.text, b);
-  meta.append(b, el("span", "", parts.join(" · "))); d.append(meta);
+  meta.append(b);
+  if (me && me.kind !== "guest") { const f = el("button", "", "Fork from here"); f.onclick = () => chatAction({ action: "fork", id: chatId, upto: index }); meta.append(f); }
+  meta.append(el("span", "", parts.join(" · "))); d.append(meta);
   return d;
 }
 const atBottom = () => { const s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 60; };
@@ -214,8 +421,10 @@ const toBottom = () => { $("scroll").scrollTop = $("scroll").scrollHeight; };
 
 function renderChat() {
   const box = $("msgs"); box.textContent = ""; live = null;
-  for (const m of (chat ? chat.messages : [])) box.append(messageNode(m));
-  if (!box.children.length) box.append(el("div", "meta", "Ask anything. You can attach pictures and text files."));
+  (chat ? chat.messages : []).forEach((m, i) => box.append(messageNode(m, i)));
+  if (!box.children.length) box.append(el("div", "meta", me && me.kind === "guest"
+    ? "Anonymous chat: nothing is saved, and reloading the page clears it. Log in to keep your chats."
+    : "Ask anything. You can attach pictures and text files."));
   toBottom();
 }
 function renderLive(task) {
@@ -229,44 +438,97 @@ function renderLive(task) {
   live.det.style.display = task.thought ? "" : "none"; live.th.textContent = task.thought;
   if (live.text !== task.text) { live.text = task.text; markdown(live.body, task.text); }
   let s = task.phase;
+  if (task.phase === "waiting" && task.ahead) s += ", number " + task.ahead + " in the queue";
   if (task.phase === "reading" && task.promptTotal) s += " " + Math.floor(100 * task.promptDone / task.promptTotal) + "%";
   if (task.seconds) s += " · " + task.seconds.toFixed(0) + " s";
   live.meta.textContent = s + "...";
   if (stick) toBottom();
 }
 
+// ---------- panels: buttons, swipes, widths ----------
+function panel(side, show) {
+  const p = $(side);
+  if (p.hidden) return;
+  p.classList.toggle("closed", !show);
+  if (show && narrow()) $(side === "left" ? "right" : "left").classList.add("closed");
+  shade();
+}
+const isOpen = side => !$(side).hidden && !$(side).classList.contains("closed");
+function shade() { $("shade").classList.toggle("on", narrow() && (isOpen("left") || isOpen("right"))); }
+$("tLeft").onclick = () => panel("left", !isOpen("left"));
+$("tRight").onclick = () => panel("right", !isOpen("right"));
+$("shade").onclick = () => { panel("left", false); panel("right", false); };
+let swipe = null;
+document.addEventListener("touchstart", e => {
+  const t = e.touches[0];
+  // code blocks and pictures scroll sideways on their own
+  swipe = e.touches.length === 1 && !e.target.closest("pre,input,textarea,select,.modal,#menu") ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+}, { passive: true });
+document.addEventListener("touchend", e => {
+  if (!swipe || !narrow()) return;
+  const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, quick = Date.now() - swipe.at < 800;
+  swipe = null;
+  if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 1.6 * Math.abs(dy)) return;
+  closeMenu();
+  if (dx > 0) { if (isOpen("right")) panel("right", false); else panel("left", true); }
+  else { if (isOpen("left")) panel("left", false); else panel("right", true); }
+}, { passive: true });
+function setWidth(side, w) {
+  w = Math.max(180, Math.min(w, Math.min(560, innerWidth * 0.45)));
+  document.documentElement.style.setProperty(side === "l" ? "--lw" : "--rw", w + "px");
+  return w;
+}
+for (const g of document.querySelectorAll(".grip")) {
+  const side = g.dataset.side;
+  if (+store.get("width:" + side)) setWidth(side, +store.get("width:" + side));
+  g.onpointerdown = e => {
+    e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add("drag");
+    let w = 0;
+    g.onpointermove = ev => { w = setWidth(side, side === "l" ? ev.clientX : innerWidth - ev.clientX); };
+    g.onpointerup = g.onpointercancel = () => { g.onpointermove = null; g.classList.remove("drag"); if (w) store.set("width:" + side, w); };
+  };
+}
+
+// ---------- state ----------
+function renderWho() {
+  const guest = me.kind === "guest", nobody = me.kind === "nobody";
+  const list = !guest && !nobody;
+  if ($("left").hidden === list) { $("left").hidden = !list; if (list) $("left").classList.toggle("closed", narrow()); shade(); }
+  $("tLeft").hidden = !list;
+  $("who").textContent = me.kind === "user" ? me.name : guest ? "anonymous" : "";
+  $("login").hidden = false;
+  $("login").textContent = me.kind === "user" ? "Log out" : "Log in";
+  $("openSetup").hidden = !me.desktop;
+  $("power").hidden = !me.desktop;
+}
 function renderState() {
   const e = state.engine, st = $("status");
   st.textContent = "";
   st.append(el("span", "dot " + e.phase));
-  const short = n => n.split("/").pop().replace(/\.gguf$/i, "");
+  const short = n => n.replace(/\.gguf$/i, "");
   let t = "Model not loaded";
   if (e.phase === "starting") t = "Loading " + short(e.model) + (e.backend ? " on " + e.backend.toUpperCase() : "") + "...";
-  if (e.phase === "ready") t = short(e.model) + " · " + e.backend.toUpperCase() + " · context " + Math.round(e.context / 1024) + " K" + (e.vision ? " · sees pictures" : "");
+  if (e.phase === "ready") t = short(e.model) + (e.backend ? " · " + e.backend.toUpperCase() : "") + (e.context ? " · context " + Math.round(e.context / 1024) + " K" : "") + (e.vision ? " · sees pictures" : "");
   if (e.phase === "failed") t = e.error;
-  if (!state.setup.ready) t = "Setup needed: open Setup and settings";
+  if (state.setup && !state.setup.ready) t = "Setup needed: open Setup and settings";
   st.append(t); st.title = t;
-  $("power").textContent = e.phase === "ready" || e.phase === "starting" ? "Unload" : "Load model";
-  $("power").disabled = !state.setup.ready;
-
-  const list = $("chats"); list.textContent = "";
-  for (const c of state.chats) {
-    const d = el("div", "item" + (c.id === chatId ? " on" : "") + (c.busy ? " busy" : ""), c.title);
-    d.title = c.title; d.onclick = () => open(c.id); list.append(d);
+  if (state.setup) {
+    $("power").textContent = e.phase === "ready" || e.phase === "starting" ? "Unload" : "Load model";
+    $("power").disabled = !state.setup.ready;
   }
+  if (state.chats) renderList();
   const mine = state.tasks.find(x => x.chat === chatId);
   $("send").textContent = mine ? "Stop" : "Send";
-
   const tb = $("tasks"); tb.textContent = "";
-  const dl = state.setup.download;
-  if (dl.running) tb.append(downloadNode(dl));
+  const dl = state.setup && state.setup.download;
+  if (dl && dl.running) tb.append(downloadNode(dl));
   for (const x of state.tasks) {
     const d = el("div", "task", x.title);
-    d.append(el("small", "", x.phase + (x.tokens ? " · " + x.tokens + " tokens, " + x.speed.toFixed(1) + "/s" : "")));
+    d.append(el("small", "", x.phase + (x.ahead ? " (" + x.ahead + " in queue)" : "") + (x.tokens ? " · " + x.tokens + " tokens, " + x.speed.toFixed(1) + "/s" : "")));
     d.style.cursor = "pointer"; d.onclick = () => open(x.chat); tb.append(d);
   }
   if (!tb.children.length) tb.append(el("div", "meta", "Nothing is running."));
-  if ($("modal").classList.contains("on")) renderSetup();
+  if (!$("setup").hidden) renderSetup();
 }
 function downloadNode(dl) {
   const d = el("div", "task", dl.phase + " " + dl.file);
@@ -283,7 +545,8 @@ function options(sel, values, current) {
   sel.value = current;
 }
 function renderSetup() {
-  const s = state.setup;
+  const s = state.setup, w = state.web;
+  if (!s) return;
   $("pcinfo").textContent = "Memory " + s.ramGB.toFixed(0) + " GB (" + s.freeGB.toFixed(0) + " GB free). Graphics: " +
     (s.devices.length ? s.devices.map(d => d.id + " " + d.name).join(", ") : "none found yet");
   $("vc").textContent = "";
@@ -306,58 +569,92 @@ function renderSetup() {
   if (d.running) db.append(downloadNode(d));
   else if (d.failed) db.append(el("div", "err", "Download failed: " + d.error));
   $("dlStart").disabled = d.running || s.packs.every(p => p.installed);
-  $("dlCancel").style.display = d.running ? "" : "none";
+  $("dlCancel").hidden = !d.running;
   options($("model"), s.models, s.model);
-  if (document.activeElement !== $("backend")) $("backend").value = s.settings.backend;
-  if (document.activeElement !== $("context")) $("context").value = String(s.settings.context);
+  for (const id of ["backend", "context", "web", "web_port", "web_tls", "anonymous"])
+    if (document.activeElement !== $(id)) $(id).value = String(s.settings[id]);
+  $("web_tls").disabled = s.settings.web === "network";
+  if (s.settings.web === "network") $("web_tls").value = "on";
+  const info = $("webinfo"), ik = JSON.stringify(w);
+  if (info.dataset.key !== ik) {
+    info.dataset.key = ik; info.textContent = "";
+    info.append(el("div", "", w.users ? w.users + " user(s) can log in." : "No users yet: add them with Manage users."));
+    if (w.error) info.append(el("div", "err", "Web access failed: " + w.error));
+    for (const u of w.urls) { const a = el("a", "", u); a.href = u; a.target = "_blank"; a.style.cssText = "color:var(--acc);display:block"; info.append(a); }
+    if (w.fingerprint) info.append(el("div", "", "Self-signed or own certificate, SHA-256: " + w.fingerprint));
+  }
 }
 
+function reset() {
+  generation++; state = null; me = null; chatId = ""; rev = 0; chat = null; live = null; pending = []; anon = ""; listKey = "";
+  $("msgs").textContent = ""; $("chats").textContent = ""; $("tasks").textContent = ""; renderPending();
+}
 let polling = false;
 async function poll() {
   clearTimeout(timer);
   if (polling) { timer = setTimeout(poll, 100); return; }
   polling = true;
   try {
-    const asking = chatId;
-    const r = await fetch("/api/state?chat=" + encodeURIComponent(asking) + "&rev=" + rev, { cache: "no-store" });
-    if (!r.ok) throw new Error();
-    const j = await r.json();
-    if (asking === chatId) {
-      state = j;
-      if (!chatId || j.chatGone) {
-        const id = j.chats.length ? j.chats[0].id : (await post("/api/new")).id;
-        open(id);
+    const asking = chatId, gen = generation;
+    const j = await request("/api/state?chat=" + encodeURIComponent(asking) + "&rev=" + rev, { cache: "no-store", headers: headers() });
+    if (gen === generation && asking === chatId) {
+      if (j.me.kind === "nobody") {
+        if (me && me.kind === "user") reset();                   // the session ended
+        if (j.me.anonymous) {                                    // become an anonymous visitor
+          reset();
+          const v = await post("/api/anon");
+          anon = v.token; chatId = v.chat; polling = false; return poll();
+        }
+        me = j.me; renderWho(); $("status").textContent = "Please log in.";
+        if ($("loginBox").hidden) showLogin();
+      } else {
+        if (me && (me.kind !== j.me.kind || me.name !== j.me.name)) { reset(); polling = false; return poll(); }
+        me = j.me; state = j; renderWho();
+        if (!chatId || j.chatGone) {
+          if (me.kind === "guest") { if (j.chatGone) { reset(); polling = false; return poll(); } }
+          else {
+            const known = store.get("chat:" + me.name);
+            const id = j.chats.some(c => c.id === known) ? known : j.chats.length ? j.chats[0].id : (await post("/api/new")).id;
+            if (gen === generation) open(id);
+          }
+        }
+        if (j.chat) { chat = j.chat; rev = j.chat.rev; renderChat(); }
+        renderState();
+        renderLive(j.tasks.find(x => x.chat === chatId));
+        if (!asked && j.setup && !j.setup.ready) { asked = true; showSetup(); }
       }
-      if (j.chat) { chat = j.chat; rev = j.chat.rev; renderChat(); }
-      renderState();
-      renderLive(j.tasks.find(x => x.chat === chatId));
-      if (!asked && !j.setup.ready) { asked = true; showSetup(); }
     }
-  } catch (e) { $("status").textContent = "The app is not answering."; }
+  } catch (e) { $("status").textContent = e.message === "please log in" ? "Please log in." : "The server is not answering."; }
   polling = false;
-  const busy = state && (state.tasks.length || state.setup.download.running || state.engine.phase === "starting");
-  clearTimeout(timer); timer = setTimeout(poll, busy ? 350 : 1500);
+  const busy = state && (state.tasks.length || (state.setup && state.setup.download.running) || state.engine.phase === "starting");
+  clearTimeout(timer); timer = setTimeout(poll, busy ? 400 : 1800);
 }
 function open(id) {
-  if (id !== chatId) { chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; localStorageSet("chat", id); }
-  if (innerWidth <= 760) $("left").classList.add("closed");
+  if (id !== chatId) { chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; }
+  if (me && me.kind !== "guest") store.set("chat:" + me.name, id);
+  if (narrow()) panel("left", false);
+  listKey = "";
   clearTimeout(timer); timer = setTimeout(poll, 0);
 }
-function showSetup() { $("modal").classList.add("on"); $("packs").dataset.key = ""; if (state) renderSetup(); }
+function showSetup() { if (me && me.desktop) { $("setup").hidden = false; $("packs").dataset.key = ""; $("webinfo").dataset.key = ""; if (state) renderSetup(); } }
+function showLogin() { $("lerr").textContent = ""; $("lpass").value = ""; $("loginBox").hidden = false; $("luser").focus(); }
 
 function renderPending() {
   const box = $("pending"); box.textContent = "";
   pending.forEach((p, i) => { const c = el("span", "chip", p.name), x = el("b", "", "×"); x.onclick = () => { pending.splice(i, 1); renderPending(); }; c.append(x); box.append(c); });
 }
 const upload = act(async files => {
+  const gen = generation, most = me && me.kind === "guest" ? 10 : 40;
   for (const f of files) {
-    if (f.size > 40e6) throw new Error(f.name + " is larger than 40 MB");
+    if (f.size > most * 1048576) throw new Error(f.name + " is larger than " + most + " MB");
     const name = f.name || "pasted.png";
     const j = await post("/api/upload?name=" + encodeURIComponent(name), f, true);
+    if (gen !== generation) return;
     pending.push({ name, path: j.path }); renderPending();
   }
 });
 const send = act(async () => {
+  if (!chatId) return;
   if (state && state.tasks.some(x => x.chat === chatId)) { await post("/api/stop", { chat: chatId }); return; }
   const text = $("text").value;
   if (!text.trim() && !pending.length) return;
@@ -366,27 +663,53 @@ const send = act(async () => {
   $("text").value = ""; pending = []; renderPending(); grow();
 });
 function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 220) + "px"; }
+const newChat = act(async group => open((await post("/api/new", { group: group || "" })).id));
 
 $("send").onclick = send;
 $("text").oninput = grow;
-$("text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!state || !state.tasks.some(x => x.chat === chatId)) send(); } };
+$("text").onkeydown = e => {
+  // on a phone Enter makes a new line, the Send button sends
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer:coarse)").matches) {
+    e.preventDefault(); if (!state || !state.tasks.some(x => x.chat === chatId)) send();
+  }
+};
 $("text").onpaste = e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); upload(f); } };
 $("attach").onclick = () => $("file").click();
 $("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
 document.ondragover = e => e.preventDefault();
 document.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length) upload([...e.dataTransfer.files]); };
-$("new").onclick = act(async () => open((await post("/api/new")).id));
+$("new").onclick = () => newChat("");
+$("newGroup").onclick = async () => { const g = await prompt_("Name of the new group"); if (g) groupAction({ action: "create", name: g }); };
 $("power").onclick = act(() => post("/api/engine", { action: $("power").textContent === "Unload" ? "stop" : "start" }));
-$("tLeft").onclick = () => $("left").classList.toggle("closed");
-$("tRight").onclick = () => $("right").classList.toggle("closed");
 $("openSetup").onclick = showSetup;
-$("close").onclick = () => $("modal").classList.remove("on");
+$("close").onclick = () => { $("setup").hidden = true; };
 $("dlStart").onclick = act(() => post("/api/download", { ids: [...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value) }));
 $("dlCancel").onclick = act(() => post("/api/download/cancel"));
-for (const id of ["model", "backend", "context"]) $(id).onchange = act(async e => {
-  await post("/api/settings", { [id]: id === "context" ? Number(e.target.value) : e.target.value }); e.target.blur();
+$("users").onclick = act(() => post("/api/users"));
+for (const id of ["model", "backend", "context", "web", "web_port", "web_tls", "anonymous"]) $(id).onchange = act(async e => {
+  const v = e.target.value; e.target.blur();
+  if (id === "web" && v === "network" && !await confirm_("Open the chat to your network? Windows may ask to let the app through the firewall. Use long passwords.", "Open")) return;
+  await post("/api/settings", { [id]: id === "context" || id === "web_port" ? Number(v) : v });
 });
-if (innerWidth <= 760) { $("left").classList.add("closed"); $("right").classList.add("closed"); }
+$("login").onclick = act(async () => {
+  if (me && me.kind === "user") { await post("/api/logout"); reset(); } else showLogin();
+});
+$("lcancel").onclick = () => { $("loginBox").hidden = true; };
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const user = $("luser").value.trim();
+    const c = await request("/api/challenge", { cache: "no-store" });
+    // the password itself never leaves the browser
+    await post("/api/login", { user, code: c.code, reply: md5(c.code + md5($("lpass").value)) });
+    if (anon) await post("/api/bye").catch(() => {});
+    $("loginBox").hidden = true; $("lpass").value = ""; reset(); poll();
+  } catch (err) { $("lerr").textContent = err.message; }
+};
+addEventListener("pagehide", () => { if (anon) fetch("/api/bye", { method: "POST", headers: headers(), body: "{}", keepalive: true }); });
+addEventListener("pageshow", e => { if (e.persisted) { reset(); poll(); } });
+addEventListener("resize", shade);
+if (narrow()) $("right").classList.add("closed");
 poll();
 </script>
 </body>

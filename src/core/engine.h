@@ -37,7 +37,8 @@ public:
     void stop();
     bool waitReady(const std::atomic<bool>& cancel, std::string& err);   // starts the engine when needed
     EngineInfo info();
-    Reply chat(const Json& messages, const std::string& reasoning, const std::atomic<bool>& cancel,
+    // maxTokens: limit of the answer, 0 = none
+    Reply chat(const Json& messages, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                const std::function<void(const Delta&)>& onDelta);
 private:
     struct Plan { std::string backend, device; int context = 0; };

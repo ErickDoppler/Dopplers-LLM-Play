@@ -1,11 +1,20 @@
 #include "core/settings.h"
 #include "util/sys.h"
 #include <cstdlib>
+#include <set>
 
 namespace {
 struct Def { const char* key; const char* value; const char* help; };
 const Def kDefs[] = {
-    {"port", "8788", "web server port"},
+    {"local_port", "8788", "port of the app's own window (this PC only)"},
+    {"web", "off", "web access: off, local (this PC) or network"},
+    {"web_port", "8443", "port of the web access"},
+    {"web_tls", "on", "HTTPS on or off (always on for network; off is for a reverse proxy on this PC)"},
+    {"web_host", "", "domain name a reverse proxy sends, only needed when web_tls is off"},
+    {"tls_pfx", "", "your certificate (.pfx file); empty = a self-signed one"},
+    {"tls_pfx_password", "", "password of that file"},
+    {"anonymous", "on", "on or off: web visitors may chat without logging in"},
+    {"anonymous_max_tokens", "8192", "longest answer for anonymous visitors"},
     {"backend", "auto", "auto, cuda, vulkan or cpu"},
     {"model", "", "model file in MODEL (empty = Inkling-2-Mini, else the first .gguf)"},
     {"mmproj", "", "vision file in MODEL (empty = the one that matches the model)"},
@@ -24,6 +33,7 @@ Settings::Settings() {
     for (auto& d : kDefs) v_[d.key] = d.value;
     std::string text;
     if (!sys::readFile(path(), text)) { save(); return; }
+    std::set<std::string> seen;
     size_t p = 0;
     while (p < text.size()) {
         size_t e = text.find('\n', p);
@@ -39,8 +49,10 @@ Settings::Settings() {
             for (size_t i = 1; i + 1 < val.size(); i++) { u += val[i]; if (val[i] == '"' && val[i + 1] == '"') i++; }
             val = u;
         }
-        if (k != "key") v_[k] = val;
+        if (k != "key") { v_[k] = val; seen.insert(k); }
     }
+    // a file from an older version gets the new settings written into it
+    for (auto& d : kDefs) if (!seen.count(d.key)) { save(); break; }
 }
 
 void Settings::save() {

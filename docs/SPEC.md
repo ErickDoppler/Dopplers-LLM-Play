@@ -76,3 +76,9 @@ Dopplers-LLM-Play\
 3. File editing, build and download agent with permissions; context compression.
 4. Media tools (Bakery, Curtain) and artifacts.
 5. System tray, icons, polish, release.
+
+## Progress
+* Milestone 1 done (2026-11-29).
+* Milestone 2 done (2026-11-29). Notes: the certificate is made with the classic Windows provider and signed by the app,
+  because some PCs disable the "CNG Key Isolation" service. "Move" of a chat means moving it between groups; chats are
+  ordered by last use. The artifact list arrives with milestone 4.

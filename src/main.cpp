@@ -43,7 +43,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
     std::string err;
     Chats::get().start();
-    if (!WebServer::get().start(port ? port : Settings::get().num("port"), err)) {
+    if (port) Settings::get().set("local_port", std::to_string(port));
+    if (!WebServer::get().start(err)) {
         MessageBoxW(nullptr, sys::widen("The web server cannot start: " + err).c_str(), L"Dopplers LLM Play", MB_ICONERROR);
         Chats::get().shutdown();
         return 1;

@@ -12,5 +12,6 @@ if not exist dist\DATA mkdir dist\DATA
 if not exist dist\MODEL mkdir dist\MODEL
 if not exist dist\OUTPUT mkdir dist\OUTPUT
 copy /y build\DopplersLLMPlay.exe dist\ >nul || exit /b 1
+copy /y build\PlayUsers.exe dist\DATA\ >nul || exit /b 1
 copy /y third_party\webview2\build\native\x64\WebView2Loader.dll dist\DATA\ >nul
 echo built dist\DopplersLLMPlay.exe

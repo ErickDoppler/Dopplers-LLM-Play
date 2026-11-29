@@ -306,7 +306,7 @@ bool Engine::waitReady(const std::atomic<bool>& cancel, std::string& err) {
     }
 }
 
-Reply Engine::chat(const Json& messages, const std::string& reasoning, const std::atomic<bool>& cancel,
+Reply Engine::chat(const Json& messages, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                    const std::function<void(const Delta&)>& onDelta) {
     Reply r;
     int port; std::string key;
@@ -314,6 +314,7 @@ Reply Engine::chat(const Json& messages, const std::string& reasoning, const std
     Json body = Json::object();
     body["messages"] = messages;
     body["stream"] = true;
+    if (maxTokens > 0) body["max_tokens"] = maxTokens;
     body["return_progress"] = true;
     body["timings_per_token"] = true;
     Json so = Json::object(); so["include_usage"] = true; body["stream_options"] = so;
