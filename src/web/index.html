@@ -71,6 +71,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #composer{border-top:1px solid var(--line);padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
 #box{max-width:860px;margin:0 auto}
 #row{display:flex;gap:8px;align-items:flex-end}
+#modelPick{max-width:230px;min-width:0}
 #text{flex:1;min-width:0;resize:none;background:var(--panel);border-radius:12px;padding:10px 12px;max-height:220px}
 #text:focus{outline:1px solid var(--acc)}
 .sec{padding:10px 12px 4px;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
@@ -158,6 +159,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  #project{max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  header button{padding:6px 9px}
 }
+@media (max-width:760px){ #modelPick{max-width:130px} }
 @media (max-width:460px){ #effort{display:none} }
 </style>
 </head>
@@ -173,6 +175,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <header>
    <button id="tLeft" title="Chats" hidden>&#9776;</button>
    <div id="status">Connecting...</div>
+   <select id="modelPick" title="Switch the language model" hidden></select>
    <button id="project" hidden>Project</button>
    <button id="compress" hidden>Compress</button>
    <button id="power" hidden>Load model</button>
@@ -314,6 +317,8 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <div class="field"><label>Anonymous</label><select id="anonymous">
    <option value="on">Visitors may chat without logging in</option><option value="off">Everybody must log in</option></select></div>
   <div class="field"><label>Their limit</label><input id="anonymous_max_tokens" type="number" min="256" max="131072" title="Longest answer for anonymous visitors, tokens"></div>
+  <div class="field"><label>Their model</label><select id="anonymous_model"></select></div>
+  <div class="meta" style="display:block">The model that answers anonymous visitors. One model is loaded at a time: when theirs differs from yours, the app loads the model again each time it changes between you and a visitor, which can take minutes. You and logged-in users go first.</div>
   <div id="webinfo" class="meta" style="display:block"></div>
  </section>
 
@@ -943,6 +948,7 @@ function renderState() {
     $("power").textContent = e.phase === "ready" || e.phase === "starting" ? "Unload" : "Load model";
     $("power").disabled = !state.setup.ready;
   }
+  renderModelPick();
   if (state.chats) renderList();
   const mine = state.tasks.find(x => x.chat === chatId);
   $("send").textContent = mine ? "Stop" : "Send";
@@ -952,6 +958,24 @@ function renderState() {
   renderTools();
   if (!$("setup").hidden) renderSetup();
 }
+// the owner switches between the model files from the top of the window
+function renderModelPick() {
+  const pick = $("modelPick"), s = state.setup, list = s ? s.models.slice() : [];
+  if (s && s.model && !list.includes(s.model)) list.push(s.model);
+  pick.hidden = list.length < 2;
+  if (pick.hidden || document.activeElement === pick) return;
+  const key = list.join("|");
+  if (pick.dataset.key !== key) {
+    pick.dataset.key = key; pick.textContent = "";
+    for (const m of list) { const o = el("option", "", m.split(/[\\/]/).pop().replace(/\.gguf$/i, "")); o.value = m; pick.append(o); }
+  }
+  pick.value = s.model;
+  pick.disabled = state.tasks.length > 0 || s.test.running;
+}
+$("modelPick").onchange = async () => {
+  const model = $("modelPick").value; $("modelPick").blur();
+  await act(() => post("/api/model/use", { model }))();
+};
 function downloadNode(dl) {
   const d = el("div", "task", dl.phase + " " + dl.file);
   const bar = el("div", "bar"), i = el("i"); i.style.width = (dl.total ? 100 * dl.have / dl.total : 0) + "%"; bar.append(i);
@@ -974,7 +998,7 @@ function show(id, value) {
 const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.key === k) return false; box.dataset.key = k; box.textContent = ""; return true; };
 const NUMBERS = ["image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
-               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "image_tool", "image_backend", "image_enhance",
+               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
 function renderSetup() {
   const s = state.setup, w = state.web;
@@ -1006,6 +1030,12 @@ function renderSetup() {
   show("model", s.settings.model || s.model); show("mmproj", s.settings.mmproj);
   const list = $("modelList");
   if (redraw(list, s.models)) for (const m of s.models) { const o = el("option"); o.value = m; list.append(o); }
+  const theirs = $("anonymous_model");
+  if (redraw(theirs, s.models)) {
+    delete theirs.dataset.last;
+    for (const [v, t] of [["", "Inkling-2-Mini (standard), when it is there"], ["same", "The same as yours"]].concat(s.models.map(m => [m, m]))) { const o = el("option", "", t); o.value = v; theirs.append(o); }
+  }
+  show("anonymous_model", s.settings.anonymous_model);
   $("themeSel").value = theme();
   $("web_tls").disabled = s.settings.web === "network";
   if (s.settings.web === "network") $("web_tls").value = "on";

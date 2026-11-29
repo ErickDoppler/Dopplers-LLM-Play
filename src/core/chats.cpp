@@ -470,10 +470,16 @@ Chats::JobPtr Chats::nextJob() {
     int running = 0, guests = 0;
     for (auto& j : active_) if (!j->asking) { running++; guests += anonymous(j->user); }
     if (running >= parallel_ || active_.size() >= 16) return nullptr;
+    // visitors with a model of their own wait until no user is being answered, else the model would load back and forth
+    bool holdGuests = false;
+    for (auto& j : active_) holdGuests |= !anonymous(j->user) && !j->asking && j->again.isNull() && j->direct.empty();
+    if (holdGuests) holdGuests = Engine::get().modelFor(true) != Engine::get().chosenModel();
     size_t pick = queue_.size();
     for (size_t i = 0; i < queue_.size(); i++)
         if (!anonymous(queue_[i]->user)) { pick = i; break; }
-    if (pick == queue_.size() && !queue_.empty() && guests < std::max(1, parallel_ - 1)) pick = 0;
+    if (pick == queue_.size() && guests < std::max(1, parallel_ - 1))
+        for (size_t i = 0; i < queue_.size(); i++)
+            if (!holdGuests || !queue_[i]->again.isNull() || !queue_[i]->direct.empty()) { pick = i; break; }     // pictures need no model
     if (pick == queue_.size()) return nullptr;
     JobPtr job = queue_[pick];
     queue_.erase(queue_.begin() + pick);
@@ -496,7 +502,7 @@ void Chats::dispatch() {
 void Chats::run(const JobPtr& job) {
     if (job->compressOnly) {
         std::string err;
-        const bool ok = Engine::get().waitReady(job->cancel, err) && summarise(job, false, err);
+        const bool ok = summarise(job, false, err);
         if (!ok && !job->cancel) {
             job->failure = "the chat could not be compressed";
             sys::log("compression failed: " + err);
@@ -535,8 +541,8 @@ Answer Chats::ask(const JobPtr& job, const Ask& a) {
 }
 
 // The chat as the engine expects it. Attached pictures go in as image parts, text files as text.
-Json Chats::engineMessages(const std::string& owner, const Json& doc) {
-    const bool vision = Engine::get().info().vision;
+Json Chats::engineMessages(const std::string& owner, const Json& doc, const EngineInfo& loaded) {
+    const bool vision = loaded.vision;
     Json out = Json::array();
     const auto& all = doc.get("messages").a;
     for (size_t at = (size_t)std::max(0, doc.integer("summaryUpto", 0)); at < all.size(); at++) {
@@ -564,7 +570,7 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc) {
                 if (data.find('\0') != std::string::npos) text += "\n[attached file " + name + ": binary, not readable as text]";
                 else {
                     // a file takes at most about a third of the context
-                    const size_t most = std::max<size_t>(8000, (size_t)std::max(8192, Engine::get().info().context));
+                    const size_t most = std::max<size_t>(8000, (size_t)std::max(8192, loaded.context));
                     data = sys::toUtf8(data);
                     if (data.size() > most) data = shorten(data, most) + "\n[the rest of the file is cut off]";
                     text += "\n\nAttached file \"" + name + "\":\n```\n" + data + "\n```";
@@ -598,7 +604,10 @@ bool Chats::summarise(const JobPtr& job, bool keepLast, std::string& err) {
     const int from = std::max(0, doc.integer("summaryUpto", 0));
     const int upto = (int)all.size() - (keepLast ? 1 : 0);          // the new question stays as it is
     if (upto <= from) { err = "there is nothing to compress"; return false; }
-    const int context = std::max(8192, Engine::get().info().context);
+    job->model = Engine::get().modelFor(anonymous(job->user));
+    EngineInfo loaded;
+    if (!Engine::get().prepare(job->model, !anonymous(job->user), job->cancel, loaded, err)) return false;
+    const int context = std::max(8192, loaded.context);
     const size_t most = (size_t)context * 3 / 2;                      // bytes per request: about half of the context
 
     std::vector<std::string> pieces(1);
@@ -644,7 +653,7 @@ bool Chats::summarise(const JobPtr& job, bool keepLast, std::string& err) {
                        "Next part of the conversation:\n\n" + pieces[i] + "Write the updated summary of everything.";
         msgs.push(u);
         std::string text;
-        const Reply r = Engine::get().chat(msgs, Json::array(), "none", std::max(1024, context / 6), job->cancel, [&](const Delta& d) {
+        const Reply r = Engine::get().chat(job->model, !anonymous(job->user), msgs, Json::array(), "none", std::max(1024, context / 6), job->cancel, [&](const Delta& d) {
             std::lock_guard<std::mutex> g(m_);
             text += d.text;
             if (!d.text.empty() || !d.reasoning.empty()) job->tokens++;
@@ -672,8 +681,10 @@ void Chats::answerJob(const JobPtr& job) {
     int totalTokens = 0, lastPrompt = 0, used = 0;
     bool cancelled = false;
     do {
-        if (!eng.waitReady(job->cancel, err)) { cancelled = job->cancel; break; }
-        const int context = std::max(4096, eng.info().context);
+        job->model = eng.modelFor(anonymous(job->user));
+        EngineInfo loaded;
+        if (!eng.prepare(job->model, !anonymous(job->user), job->cancel, loaded, err)) { cancelled = job->cancel; break; }
+        const int context = std::max(4096, loaded.context);
 
         Json doc;
         bool allowEdits = false;
@@ -687,7 +698,7 @@ void Chats::answerJob(const JobPtr& job) {
                         "Rely on it; those messages and files cannot be read again:\n" + doc.str("summary");
             Json m = Json::array();
             m.push(systemMessage(sys_));
-            for (auto& x : engineMessages(job->user, doc).a) m.push(x);
+            for (auto& x : engineMessages(job->user, doc, loaded).a) m.push(x);
             return m;
         };
         Json messages = assemble();
@@ -699,7 +710,7 @@ void Chats::answerJob(const JobPtr& job) {
             messages = assemble();
         }
         std::string effort = job->reasoning.empty() ? Settings::get().str("reasoning") : job->reasoning;
-        if (effort == "auto" || effort.empty()) effort = eng.info().backend == "cpu" ? "low" : "medium";
+        if (effort == "auto" || effort.empty()) effort = loaded.backend == "cpu" ? "low" : "medium";
         const int limit = anonymous(job->user) ? std::max(256, Settings::get().num("anonymous_max_tokens")) : std::max(4096, context / 2);
         const int steps = job->trusted ? std::max(1, std::min(200, Settings::get().num("agent_steps"))) : 4;
         bool retried = false;
@@ -707,7 +718,7 @@ void Chats::answerJob(const JobPtr& job) {
         for (int step = 0;; step++) {
             std::string text, thought;
             size_t partAt = 0; bool havePart = false;
-            r = eng.chat(messages, tools, effort, limit, job->cancel, [&](const Delta& d) {
+            r = eng.chat(job->model, !anonymous(job->user), messages, tools, effort, limit, job->cancel, [&](const Delta& d) {
                 std::lock_guard<std::mutex> g(m_);
                 if (d.promptDone >= 0 && text.empty() && thought.empty()) { job->promptDone = d.promptDone; job->promptTotal = d.promptTotal; }
                 if (!d.reasoning.empty()) {
@@ -853,6 +864,7 @@ void Chats::imageContext(const JobPtr& job, const Json& doc, AgentContext& ctx, 
         std::lock_guard<std::mutex> g(m_);
         for (auto& f : job->files.a) ctx.files.push_back(sys::join(userDir(job->user), f.asStr()));
     }
+    ctx.model = job->model;
     imageTool = doc.str("imageTool");
     ctx.imageTool = &imageTool;
     ctx.imageAllowed = [this, job](std::string& why) {

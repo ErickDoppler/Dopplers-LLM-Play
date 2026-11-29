@@ -67,6 +67,7 @@ private:
     struct Job {
         std::string user, chat, title, phase = "waiting", reasoning;
         bool trusted = false, compressOnly = false;
+        std::string model;                           // the language model that answers this task
         Json again;                                  // "make it again": the stored picture settings
         std::string againTool, againModel;
         std::string direct;                          // a "/image" command: no chat model involved
@@ -102,7 +103,7 @@ private:
     void imageContext(const JobPtr& job, const Json& doc, AgentContext& ctx, std::string& imageTool);
     bool summarise(const JobPtr& job, bool keepLast, std::string& err);
     Answer ask(const JobPtr& job, const Ask& a);
-    Json engineMessages(const std::string& owner, const Json& doc);
+    Json engineMessages(const std::string& owner, const Json& doc, const EngineInfo& loaded);
     std::mutex m_;
     std::condition_variable cv_;
     std::map<std::string, std::map<std::string, Chat>> users_;

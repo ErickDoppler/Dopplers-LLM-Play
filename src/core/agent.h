@@ -21,6 +21,7 @@ struct Ask {
 struct Answer { std::string choice = "deny", value; };
 
 struct AgentContext {
+    std::string model;                  // the language model of this answer
     std::string owner;
     bool trusted = false;                // the app's own window: may touch this PC (with permission)
     std::string project;                 // "" when no folder is set

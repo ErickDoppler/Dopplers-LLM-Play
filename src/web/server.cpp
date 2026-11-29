@@ -107,13 +107,17 @@ unsigned long long folderBytes(const std::string& dir) {
     return n;
 }
 
-Json engineJson(bool desktop) {
+Json engineJson(bool desktop, bool visitor) {
     const EngineInfo i = Engine::get().info();
     Json en = Json::object();
     en["phase"] = i.phase; en["vision"] = i.vision; en["model"] = sys::fileName(i.model);
     // web visitors do not see folders, hardware or engine messages of this PC
     en["error"] = desktop || i.error.empty() ? i.error : std::string("the model could not start: ask the owner of this server");
     en["context"] = i.context;
+    if (visitor) {                                          // they have a model of their own
+        const std::string theirs = Engine::get().modelFor(true);
+        if (theirs != i.model) { en["model"] = sys::fileName(theirs); en["vision"] = !theirs.empty() && !Engine::get().visionFor(theirs).empty(); en["context"] = 0; en["phase"] = theirs.empty() ? "failed" : "ready"; en["error"] = std::string(theirs.empty() ? "no model is available: ask the owner of this server" : ""); }
+    }
     if (desktop) { en["backend"] = i.backend; en["device"] = i.device; en["parallel"] = i.parallel; en["loadSeconds"] = i.loadSeconds; }
     return en;
 }
@@ -191,7 +195,7 @@ Json setupJson() {
         vc = vc && (sys::exists(sys::narrow(sysdir) + "\\" + n) || sys::exists(sys::join(sys::runtimeDir(), n)));
     setup["vcMissing"] = !vc;
     Json set = Json::object();
-    for (const char* k : {"backend", "reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "model", "mmproj", "search_url"}) set[k] = st.str(k);
+    for (const char* k : {"backend", "reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "anonymous_model", "model", "mmproj", "search_url"}) set[k] = st.str(k);
     for (const char* k : {"context", "context_max", "threads", "parallel", "agent_steps", "command_timeout", "web_port", "anonymous_max_tokens"}) set[k] = st.num(k);
     set["has_pfx_password"] = !st.str("tls_pfx_password").empty();
     setup["settings"] = set;
@@ -429,7 +433,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         me["name"] = guest ? std::string("anonymous") : owner;
         me["desktop"] = desktop; me["anonymous"] = st.str("anonymous") != "off";
         j["me"] = me;
-        j["engine"] = engineJson(desktop);
+        j["engine"] = engineJson(desktop, guest);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
         if (!guest) { j["chats"] = chats.list(owner); j["groups"] = chats.groups(owner); }
         j["painters"] = painters(desktop);
@@ -569,6 +573,18 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!Engine::get().startTest(sys::trim(b.str("model")), sys::trim(b.str("mmproj")), err)) fail(s, err); else json(s, done);
         return;
     }
+    if (r.path == "/api/model/use") {                       // switches to another model file and loads it
+        const std::string model = sys::trim(b.str("model"));
+        if (model.empty() || !sys::exists(Engine::modelPath(model)) || sys::isDir(Engine::modelPath(model))) { fail(s, "there is no such file: " + model); return; }
+        if (chats.anyBusy() || Engine::get().testState().running) { fail(s, "wait until the running tasks are finished"); return; }
+        if (model != Engine::get().chosenModel()) {
+            Engine::get().stop();
+            st.set("mmproj", "");                             // the matching picture input file is found by itself
+            st.set("model", model);
+        }
+        Engine::get().start();
+        json(s, done); return;
+    }
     if (r.path == "/api/model/stop") { Engine::get().stop(); json(s, done); return; }
     if (r.path == "/api/image/test") {
         if (chats.anyBusy()) { fail(s, "wait until the running answers are finished"); return; }
@@ -619,6 +635,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         const std::string model = sys::trim(b.str("model")), mmproj = sys::trim(b.str("mmproj"));
         for (const std::string& f : {model, mmproj})
             if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
+        const std::string theirs = sys::trim(b.str("anonymous_model"));
+        if (!theirs.empty() && theirs != "same" && (!sys::exists(Engine::modelPath(theirs)) || sys::isDir(Engine::modelPath(theirs)))) { fail(s, "there is no such file: " + theirs); return; }
         const std::string search = sys::trim(b.str("search_url"));
         if (b.has("search_url") && search.rfind("https://", 0) != 0 && search.rfind("http://", 0) != 0) { fail(s, "the search address starts with https://"); return; }
         for (const char* k : {"image_model", "image_vae", "bakery_path", "curtain_path"}) {
@@ -666,6 +684,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (b.has("bakery_path")) media::refresh();
         if (b.has("context")) { const int v = b.integer("context", 0); apply("context", std::to_string(v <= 0 ? 0 : std::max(4096, std::min(1048576, v))), &reload); }
         if (b.has("search_url")) apply("search_url", search, nullptr);
+        if (b.has("anonymous_model")) apply("anonymous_model", theirs, nullptr);
         if (b.has("web_host")) apply("web_host", sys::trim(b.str("web_host")), &webChanged);
         if (b.has("tls_pfx")) apply("tls_pfx", pfx, &webChanged);
         if (!b.str("tls_pfx_password").empty()) apply("tls_pfx_password", b.str("tls_pfx_password"), &webChanged);

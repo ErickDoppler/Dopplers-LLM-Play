@@ -39,6 +39,8 @@ public:
     ~Engine();
     std::vector<std::string> models();                 // .gguf files in MODEL (without vision files)
     std::string chosenModel();                         // "" when there is none
+    // the model that answers the owner and users, or the one chosen for anonymous visitors ("" when it is missing)
+    std::string modelFor(bool anonymous);
     std::string visionFor(const std::string& model);   // matching mmproj file or ""
     std::vector<Device> devices(bool refresh = false);
     bool installed();                                  // llama-server.exe is there
@@ -48,15 +50,24 @@ public:
     // loads a model, asks it one short question and reports; the chosen model stays chosen
     bool startTest(const std::string& model, const std::string& vision, std::string& err);
     TestState testState();
-    bool waitReady(const std::atomic<bool>& cancel, std::string& err);   // starts the engine when needed
+    // loads this model when another one (or none) is loaded and tells how it runs. One model is loaded at a time:
+    // answers that need another one wait. priority (the owner and users) goes before visitors.
+    bool prepare(const std::string& model, bool priority, const std::atomic<bool>& cancel, EngineInfo& loaded, std::string& err);
     EngineInfo info();
     // maxTokens: limit of the answer, 0 = none
     // gives the memory of the language model to someone else for a while: unloads it, answers wait
     struct Loan { Engine* engine = nullptr; ~Loan(); };
     bool lend(Loan& loan, const std::atomic<bool>& cancel);
-    Reply chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
-               const std::function<void(const Delta&)>& onDelta);
+    Reply chat(const std::string& model, bool priority, const Json& messages, const Json& tools, const std::string& reasoning,
+               int maxTokens, const std::atomic<bool>& cancel, const std::function<void(const Delta&)>& onDelta);
 private:
+    // a place at the loaded model: while one is held, no other model can be loaded
+    bool acquire(const std::string& model, bool priority, const std::atomic<bool>& cancel);
+    void release() { answering_--; }
+    bool ensure(const std::string& model, const std::atomic<bool>& cancel, std::string& err);   // while holding a place
+    std::string heldModel_;                            // what the places are for (lendMutex_)
+    int priorityWaiting_ = 0;                          // (lendMutex_)
+    std::mutex switch_;
     struct Plan { std::string backend, device, placement; int context = 0; };
     std::string expertPlacement(const std::string& model, const Device& d, int context);
     void loader(std::string model);

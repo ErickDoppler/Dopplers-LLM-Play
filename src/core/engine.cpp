@@ -1,4 +1,5 @@
 #include "core/engine.h"
+#include "core/download.h"
 #include "core/gguf.h"
 #include "core/gpumon.h"
 #include "core/loras.h"
@@ -96,25 +97,43 @@ std::string Engine::chosenModel() {
     return m.empty() ? "" : m[0];
 }
 
+// Visitors get the model chosen for them: by default the standard one, so that a change of the owner's model
+// does not reach them unasked.
+std::string Engine::modelFor(bool anonymous) {
+    if (!anonymous) return chosenModel();
+    const std::string set = Settings::get().str("anonymous_model");
+    if (set == "same") return chosenModel();
+    if (!set.empty()) return sys::exists(modelPath(set)) && !sys::isDir(modelPath(set)) ? set : std::string();
+    for (auto& f : models()) if (sys::lower(f) == sys::lower(kDefaultModel)) return f;
+    return chosenModel();
+}
+
 // The vision file chosen in the settings (or being tested), else a matching mmproj file next to the model.
 std::string Engine::visionFor(const std::string& model) {
     std::string set;
     if (testing_ && model == testModel_) set = testVision_;
-    else if (Settings::get().str("model").empty() || model == Settings::get().str("model")) set = Settings::get().str("mmproj");
+    else if (model == chosenModel()) set = Settings::get().str("mmproj");
     if (!set.empty() && sys::exists(modelPath(set))) return set;
     const std::string name = sys::lower(sys::fileName(model));
     const std::string prefix = model.substr(0, model.size() - sys::fileName(model).size());   // folder as written, with the slash
     std::vector<std::string> all;
     sys::listFiles(modelPath(prefix.empty() ? std::string(".") : prefix.substr(0, prefix.size() - 1)), all, 0);
+    // a model of the download list takes the file that came with it
+    for (auto& p : catalog())
+        if (p.files.size() == 2 && sys::lower(p.files[0].name) == name)
+            for (auto& f : all) if (sys::lower(f) == sys::lower(p.files[1].name)) return prefix + f;
+    // else the one whose name fits the longest part of the model's name
+    std::string found;
+    size_t fits = 0;
     for (auto& f : all) {
         const std::string n = sys::lower(f);
         if (n.rfind("mmproj-", 0) != 0) continue;
         std::string base = n.substr(7);
         const size_t k = base.find_last_of('-');                      // drop "-Q8_0.gguf"
         if (k != std::string::npos) base = base.substr(0, k);
-        if (!base.empty() && name.rfind(base, 0) == 0) return prefix + f;
+        if (base.size() > fits && name.rfind(base, 0) == 0) { fits = base.size(); found = prefix + f; }
     }
-    return "";
+    return found;
 }
 
 std::vector<Device> Engine::devices(bool refresh) {
@@ -423,21 +442,48 @@ EngineInfo Engine::info() {
     return info_;
 }
 
-bool Engine::waitReady(const std::atomic<bool>& cancel, std::string& err) {
-    while (testing_ || lent_) {             // a model test or a picture borrows the engine for a moment
-        if (cancel) { err = "cancelled"; return false; }
-        Sleep(200);
-    }
-    EngineInfo i = info();
-    if (i.phase == "ready") return true;
-    start();
+bool Engine::acquire(const std::string& model, bool priority, const std::atomic<bool>& cancel) {
+    bool counted = false;                       // this caller is one of the priorityWaiting_
     for (;;) {
-        i = info();
+        {
+            std::lock_guard<std::mutex> g(lendMutex_);
+            // a model test or a picture borrows the engine; visitors also step back while somebody with priority waits
+            if (!lent_ && !testing_ && (answering_ == 0 || heldModel_ == model) && (priority || priorityWaiting_ == 0)) {
+                answering_++; heldModel_ = model;
+                if (counted) priorityWaiting_--;
+                return true;
+            }
+            if (priority && !counted) { priorityWaiting_++; counted = true; }
+            if (cancel) { if (counted) priorityWaiting_--; return false; }
+        }
+        Sleep(100);
+    }
+}
+
+bool Engine::ensure(const std::string& model, const std::atomic<bool>& cancel, std::string& err) {
+    {
+        std::lock_guard<std::mutex> s(switch_);              // two answers must not both change the model
+        const EngineInfo i = info();
+        const bool running = i.phase == "ready" || i.phase == "starting";
+        if (running && i.model != model) { sys::log("changing the model to " + model); halt(); }
+        if (!running || i.model != model) startModel(model);
+    }
+    for (;;) {
+        const EngineInfo i = info();
         if (i.phase == "ready") return true;
         if (i.phase != "starting") { err = i.error.empty() ? "the model was stopped" : i.error; return false; }
         if (cancel) { err = "cancelled"; return false; }
         Sleep(100);
     }
+}
+
+bool Engine::prepare(const std::string& model, bool priority, const std::atomic<bool>& cancel, EngineInfo& loaded, std::string& err) {
+    if (model.empty() && !priority) { err = "the model chosen for anonymous visitors is not there"; return false; }
+    if (!acquire(model, priority, cancel)) { err = "cancelled"; return false; }
+    const bool ok = ensure(model, cancel, err);
+    if (ok) loaded = info();
+    release();
+    return ok;
 }
 
 Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
@@ -564,19 +610,13 @@ bool Engine::lend(Loan& loan, const std::atomic<bool>& cancel) {
 }
 
 // An answer: waits while the engine is lent, loads it again when needed, and records how much the graphics was used.
-Reply Engine::chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
-                   const std::function<void(const Delta&)>& onDelta) {
-    for (;;) {
-        {
-            std::lock_guard<std::mutex> g(lendMutex_);
-            if (!lent_) { answering_++; break; }
-        }
-        if (cancel) { Reply r; r.cancelled = true; return r; }
-        Sleep(200);
-    }
+Reply Engine::chat(const std::string& model, bool priority, const Json& messages, const Json& tools, const std::string& reasoning,
+                   int maxTokens, const std::atomic<bool>& cancel, const std::function<void(const Delta&)>& onDelta) {
+    if (model.empty() && !priority) { Reply r; r.error = "the model chosen for anonymous visitors is not there"; return r; }
+    if (!acquire(model, priority, cancel)) { Reply r; r.cancelled = true; return r; }
     Reply r;
     std::string err;
-    if (!waitReady(cancel, err)) { r.error = err; r.cancelled = cancel; }
+    if (!ensure(model, cancel, err)) { r.error = err; r.cancelled = cancel; }
     else {
         const EngineInfo i = info();
         DWORD pid = 0;
@@ -597,6 +637,6 @@ Reply Engine::chat(const Json& messages, const Json& tools, const std::string& r
             if (FILE* f = _wfopen(sys::widen(file).c_str(), L"ab")) { fwrite(line.data(), 1, line.size(), f); fclose(f); }
         }
     }
-    answering_--;
+    release();
     return r;
 }

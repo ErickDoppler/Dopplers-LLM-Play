@@ -15,6 +15,7 @@ const Def kDefs[] = {
     {"tls_pfx_password", "", "password of that file"},
     {"anonymous", "on", "on or off: web visitors may chat without logging in"},
     {"anonymous_max_tokens", "8192", "longest answer for anonymous visitors"},
+    {"anonymous_model", "", "model that answers anonymous visitors: empty = Inkling-2-Mini when it is there, same = yours, else a model file"},
     {"backend", "auto", "auto, cuda, vulkan or cpu"},
     {"model", "", "model file in MODEL (empty = Inkling-2-Mini, else the first .gguf)"},
     {"mmproj", "", "vision file in MODEL (empty = the one that matches the model)"},

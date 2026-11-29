@@ -23,6 +23,20 @@ See [docs/SPEC.md](docs/SPEC.md).
 to open it, right-click to exit (or change what the close button does in Settings > General). The icon shows a green dot
 while it works, amber when it waits for your answer and red when the model could not start. `--tray` starts it hidden.
 
+## Other models, and switching
+**Settings > Models > Downloads** also offers three third-party **uncensored** builds of Inkling-2-Mini, each with its
+picture input file: AtomicChat (Q4_K, 17.2 GB), Abiray (IQ4_NL, 15.6 GB) and nokeepai Unbound v3.1 (Q4_K_M, 18.1 GB).
+Their refusals are removed, so they also follow harmful requests; neither Thinking Machines Lab nor this app has made
+or checked them. Nothing is selected for you.
+
+With more than one model in `MODEL`, a list at the top of the app's window switches between them (when no task is
+running).
+
+**The visitors' model.** **Settings > Web access > Their model** chooses what answers anonymous visitors: by default the
+standard Inkling-2-Mini when it is there (so switching your own model does not hand it to strangers), "the same as
+yours", or any model file. Logged-in users get your model. One model is loaded at a time, so when the two differ the app
+loads again at each change between you and a visitor, which can take minutes; you and logged-in users go first.
+
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
 - For Inkling-2-Mini: **32 GB RAM** and about 20 GB of free disk space.
@@ -64,6 +78,7 @@ Off until you switch it on in **Settings > Web access** (or in `DATA\settings.cs
 | `tls_pfx`, `tls_pfx_password` | your own certificate; empty = self-signed | |
 | `anonymous` | visitors may chat without logging in | on |
 | `anonymous_max_tokens` | longest answer for them | 8192 |
+| `anonymous_model` | their model: empty = standard Inkling-2-Mini when there, `same`, or a model file | |
 | `local_port` | port of the app's own window, this PC only | 8788 |
 
 **What visitors get.** Anonymous: one chat that is never saved and disappears on reload, with attachments up to 10 MB.

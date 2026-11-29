@@ -317,7 +317,7 @@ std::string improve(AgentContext& c, const std::string& tool, const std::string&
     s["role"] = "system"; s["content"] = style; msgs.push(s);
     u["role"] = "user"; u["content"] = "Request: " + request; msgs.push(u);
     std::string text;
-    const Reply r = Engine::get().chat(msgs, Json::array(), "none", 1200, *c.cancel, [&](const Delta& d) { text += d.text; });
+    const Reply r = Engine::get().chat(c.model, c.owner.empty() || c.owner[0] != '~', msgs, Json::array(), "none", 1200, *c.cancel, [&](const Delta& d) { text += d.text; });
     text = sys::trim(text);
     if (text.size() > 2 && text.front() == '"' && text.back() == '"') text = text.substr(1, text.size() - 2);
     return r.ok && !text.empty() && text.size() < 1500 ? text : request;

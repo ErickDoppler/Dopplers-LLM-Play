@@ -71,9 +71,33 @@ std::vector<Pack> catalog() {
                     "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb"}};
         v.push_back(p);
     }
+    // Third-party builds of the same model with its refusals removed. Fixed revisions, so the checksums stay right.
+    // Each comes with the picture input file of its repository.
+    auto variant = [&](const char* id, const char* label, const char* by, const char* repo, const char* revision,
+                       const char* file, unsigned long long size, const char* sha,
+                       const char* vision, unsigned long long visionSize, const char* visionSha) {
+        Pack p; p.id = id; p.label = label;
+        p.note = std::string("Uncensored: a third-party build by ") + by + " with the model's refusals removed. It also follows harmful "
+                 "requests. Not made or checked by Thinking Machines Lab or by this app. With picture input. Optional.";
+        const std::string base = std::string("https://huggingface.co/") + repo + "/resolve/" + revision + "/";
+        p.files = {{base + file, file, size, sha}, {base + vision, vision, visionSize, visionSha}};
+        v.push_back(p);
+    };
+    variant("model-atomic", "Inkling-2-Mini Uncensored, AtomicChat (Q4_K)", "AtomicChat", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+            "08c8d66f208fc48bb0d801cd5374e38fc691cfd3", "Inkling-2-Mini-Uncensored-AD-Q4_K.gguf", 16525559776ull,
+            "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f",
+            "mmproj-Inkling-2-Mini-Uncensored-F16.gguf", 639348448ull, "5a72e0b6e2bef13c3f455f4edb85df0c752b92ff76ab46af879eae088163efe6");
+    variant("model-abiray", "Inkling-2-Mini Uncensored, Abiray (IQ4_NL)", "Abiray (from OpenUncensored)", "Abiray/Inkling-2-Mini-Uncensored-GGUF",
+            "4f86d37974746901ab40a9a34bcd309ca64a4c83", "Inkling-2-Mini-Uncensored-IQ4_NL.gguf", 14922756096ull,
+            "e6680ab9f97c4aadee065273ec063124d543c66708c0a7d64849c424c3dbdace",
+            "mmproj-Inkling-2-Mini-Uncensored-BF16.gguf", 641806496ull, "887d47ddd19cc6582b681a9bf5b80734e2453dd02f705b58f27481274df3cb87");
+    variant("model-unbound", "Inkling-2-Mini Unbound v3.1, nokeepai (Q4_K_M)", "nokeepai", "nokeepai/Inkling-2-Mini-Unbound-GGUF",
+            "6b0dba38f61bee699689542ec2a9a82750f04341", "Inkling-2-Mini-Unbound-v3.1-Q4_K_M.gguf", 17782517280ull,
+            "8234fa1ac69423f6370e4d32684b103b56286bb9ade33cdfd73fea1475ff99df",
+            "mmproj-Inkling-2-Mini-Q8_0.gguf", 345910944ull, "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb");
     const std::string sd = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1158-b3319c0/";
     {
-        Pack p; p.id = "sd"; p.label = "Image engine (CPU and Vulkan)"; p.zip = true;
+        Pack p; p.id = "sd";p.label = "Image engine (CPU and Vulkan)"; p.zip = true;
         p.note = "stable-diffusion.cpp: pictures on NVIDIA, AMD and Intel graphics or on the processor.";
         p.files = {{sd + "sd-master-b3319c0-bin-win-cpu-x64.zip", "sd-cpu.zip", 19139978ull, "100ddf7399cdd90df16b1d257ff71febaad041583c05df673f6234c52994e74d", "sd\\cpu"},
                    {sd + "sd-master-b3319c0-bin-win-vulkan-x64.zip", "sd-vulkan.zip", 31162099ull, "aff51913e94a2b3165fd058660a61fabc882333e57d811154e50ab67bb439555", "sd\\vulkan"}};
