@@ -84,3 +84,13 @@ Dopplers-LLM-Play\
   ordered by last use.
 * Milestone 3 done (2026-11-29): agent tools with permissions, artifacts list (pulled forward from milestone 4),
   context compression. Left for milestone 4: Bakery and 3D Curtain tools and their settings.
+
+## Added requirements (2026-11-29), before milestone 4
+* Day / night mode (done).
+* Settings menu in the app's own window only: models, users, LoRAs and the other important settings (done except LoRAs,
+  which come with the image generator). Model paths editable, with a Test button (done).
+* CUDA speed (investigated and improved: expert placement, llama.cpp --no-op-offload).
+* Images inside the app: SDXL on CUDA, Vulkan, CPU and Intel integrated graphics; model download or manual path;
+  better and more stable prompts; choice between Bakery (Krea) and the internal generator when Bakery is set up;
+  a LoRA list for MODEL\LORAs with enable / disable, refresh and priority, applied as a chain.
+  Reference: https://github.com/intel/openvino-ai-plugins-gimp ("complete port of OpenVINO in C++" - open questions).

@@ -43,4 +43,6 @@ std::string systemPrompt(bool trusted, const std::string& project);
 ToolResult run(AgentContext& c, const std::string& name, const std::string& arguments);
 // "" when the folder may be a project folder, else why not; full receives the cleaned path
 std::string checkProject(const std::string& path, std::string& full);
+Json allowedToolsJson();                                          // [{name,path}]
+void forgetTool(const std::string& name);
 }

@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <shlobj.h>
+#include <dwmapi.h>
 #include <thread>
 #include "WebView2.h"
 
@@ -150,15 +151,18 @@ int runWindow(const std::string& url, const std::string& origin) {
     return 0;
 }
 
-std::string pickFolder() {
+std::string pickPath(const std::string& kind) {
     std::string result;
-    std::thread([&result] {                          // the dialog needs its own single-threaded apartment
+    std::thread([&result, &kind] {                   // the dialog needs its own single-threaded apartment
         if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return;
         IFileOpenDialog* d = nullptr;
         if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void**)&d)) && d) {
             DWORD o = 0;
             d->GetOptions(&o);
-            d->SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+            const COMDLG_FILTERSPEC model = {L"Model files (*.gguf)", L"*.gguf"}, cert = {L"Certificate files (*.pfx;*.p12)", L"*.pfx;*.p12"};
+            if (kind == "model") d->SetFileTypes(1, &model);
+            if (kind == "certificate") d->SetFileTypes(1, &cert);
+            d->SetOptions(o | FOS_FORCEFILESYSTEM | (kind == "folder" ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
             IShellItem* item = nullptr;
             if (SUCCEEDED(d->Show(FindWindowW(L"DopplersLLMPlay", nullptr))) && SUCCEEDED(d->GetResult(&item)) && item) {
                 PWSTR path = nullptr;
@@ -170,4 +174,12 @@ std::string pickFolder() {
         CoUninitialize();
     }).join();
     return result;
+}
+
+void setDarkTitle(bool dark) {
+    HWND w = FindWindowW(L"DopplersLLMPlay", nullptr);
+    if (!w) return;
+    const BOOL v = dark;
+    if (DwmSetWindowAttribute(w, 20, &v, sizeof v) != S_OK) DwmSetWindowAttribute(w, 19, &v, sizeof v);   // 19: older Windows 10
+    SetWindowPos(w, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }

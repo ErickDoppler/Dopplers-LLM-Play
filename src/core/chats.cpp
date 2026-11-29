@@ -389,6 +389,8 @@ void Chats::drop(const std::string& owner) {
     sys::removeTree(userDir(owner));
 }
 
+bool Chats::anyBusy() { std::lock_guard<std::mutex> g(m_); return !active_.empty() || !queue_.empty(); }
+
 Json Chats::tasks(const std::string& owner, bool full) {
     std::lock_guard<std::mutex> g(m_);
     Json out = Json::array();

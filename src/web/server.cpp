@@ -2,6 +2,7 @@
 #include "web/auth.h"
 #include "web/tls.h"
 #include "ui/window.h"
+#include "core/agent.h"
 #include "core/chats.h"
 #include "core/download.h"
 #include "core/engine.h"
@@ -167,9 +168,18 @@ Json setupJson() {
         vc = vc && (sys::exists(sys::narrow(sysdir) + "\\" + n) || sys::exists(sys::join(sys::runtimeDir(), n)));
     setup["vcMissing"] = !vc;
     Json set = Json::object();
-    for (const char* k : {"backend", "reasoning", "web", "web_tls", "anonymous"}) set[k] = st.str(k);
-    set["context"] = st.num("context"); set["web_port"] = st.num("web_port");
+    for (const char* k : {"backend", "reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "model", "mmproj", "search_url"}) set[k] = st.str(k);
+    for (const char* k : {"context", "context_max", "threads", "parallel", "agent_steps", "command_timeout", "web_port", "anonymous_max_tokens"}) set[k] = st.num(k);
+    set["has_pfx_password"] = !st.str("tls_pfx_password").empty();
     setup["settings"] = set;
+    const TestState t = e.testState();
+    Json test = Json::object();
+    test["running"] = t.running; test["ok"] = t.ok; test["stage"] = t.stage; test["result"] = sys::toUtf8(t.result); test["path"] = t.path;
+    setup["test"] = test;
+    Json list = Json::array();
+    for (auto& u : users::load(sys::join(sys::dataDir(), "users.csv"))) { Json o = Json::object(); o["name"] = u.name; o["enabled"] = u.enabled; list.push(o); }
+    setup["users"] = list;
+    setup["tools"] = agent::allowedToolsJson();
     return setup;
 }
 }  // namespace
@@ -435,7 +445,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!chats.setProject(owner, b.str("chat"), b.str("path"), err)) fail(s, err); else json(s, done);
         return;
     }
-    if (r.path == "/api/browse") { done["path"] = pickFolder(); json(s, done); return; }
+    if (r.path == "/api/browse") { done["path"] = pickPath(b.str("kind", "folder")); json(s, done); return; }
     if (r.path == "/api/reveal") {                          // shows a file in Explorer, never opens or runs it
         const std::string rel = b.str("path");
         std::string full = sys::join(Chats::userDir(owner), rel);
@@ -456,14 +466,53 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (b.str("action") == "stop") Engine::get().stop(); else Engine::get().start();
         json(s, done); return;
     }
-    if (r.path == "/api/users") {                            // opens the user tool in its own console window
-        const std::string tool = sys::join(sys::dataDir(), "PlayUsers.exe");
-        if ((INT_PTR)ShellExecuteW(nullptr, L"open", sys::widen(tool).c_str(), nullptr, sys::widen(sys::dataDir()).c_str(), SW_SHOWNORMAL) <= 32)
-            fail(s, "DATA\\PlayUsers.exe cannot be started");
-        else json(s, done);
+    if (r.path == "/api/theme") { setDarkTitle(b.boolean("dark", true)); json(s, done); return; }
+    if (r.path == "/api/model/test") {
+        if (chats.anyBusy()) { fail(s, "wait until the running answers are finished"); return; }
+        if (!Engine::get().startTest(sys::trim(b.str("model")), sys::trim(b.str("mmproj")), err)) fail(s, err); else json(s, done);
         return;
     }
+    if (r.path == "/api/model/stop") { Engine::get().stop(); json(s, done); return; }
+    if (r.path == "/api/user") {
+        const std::string file = sys::join(sys::dataDir(), "users.csv"), action = b.str("action"), name = b.str("name"),
+                          md5 = sys::lower(b.str("md5"));
+        std::vector<User> v = users::load(file);
+        size_t i = 0;
+        while (i < v.size() && sys::lower(v[i].name) != sys::lower(name)) i++;
+        const bool goodMd5 = md5.size() == 32 && md5.find_first_not_of("0123456789abcdef") == std::string::npos;
+        if (action == "add") {
+            if (!users::validName(name, err)) { fail(s, err); return; }
+            if (i < v.size()) { fail(s, "this user exists already"); return; }
+            if (!goodMd5) { fail(s, "bad request"); return; }
+            User u; u.name = name; u.md5 = md5; v.push_back(u);
+        } else {
+            if (i >= v.size()) { fail(s, "there is no such user"); return; }
+            if (action == "password" && goodMd5) v[i].md5 = md5;
+            else if (action == "enable" || action == "disable") v[i].enabled = action == "enable";
+            else if (action == "remove") v.erase(v.begin() + i);
+            else { fail(s, "bad request"); return; }
+        }
+        if (!users::save(file, v)) fail(s, "users.csv cannot be written"); else json(s, done);
+        return;
+    }
+    if (r.path == "/api/tool") {
+        if (b.str("action") == "remove") agent::forgetTool(b.str("name"));
+        json(s, done); return;
+    }
     if (r.path == "/api/settings") {
+        // everything is checked before anything is stored
+        if (b.has("web_port")) {
+            const int v = b.integer("web_port", 0);
+            if (v < 1 || v > 65535 || v == desktop_.port) { fail(s, "choose a port between 1 and 65535 that the app does not use itself"); return; }
+        }
+        const std::string model = sys::trim(b.str("model")), mmproj = sys::trim(b.str("mmproj"));
+        for (const std::string& f : {model, mmproj})
+            if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
+        const std::string search = sys::trim(b.str("search_url"));
+        if (b.has("search_url") && search.rfind("https://", 0) != 0 && search.rfind("http://", 0) != 0) { fail(s, "the search address starts with https://"); return; }
+        const std::string pfx = sys::trim(b.str("tls_pfx"));
+        if (!pfx.empty() && !sys::exists(pfx)) { fail(s, "there is no such file: " + pfx); return; }
+
         bool reload = false, webChanged = false;
         auto apply = [&](const char* key, const std::string& value, bool* flag) {
             if (st.str(key) != value) { st.set(key, value); if (flag) *flag = true; }
@@ -472,19 +521,29 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             if (!b.has(key)) return;
             for (const char* a : allowed) if (b.str(key) == a) apply(key, a, flag);
         };
+        auto number = [&](const char* key, int low, int high, bool* flag) {
+            if (b.has(key)) apply(key, std::to_string(std::max(low, std::min(high, b.integer(key, low)))), flag);
+        };
         oneOf("backend", {"auto", "cuda", "vulkan", "cpu"}, &reload);
         oneOf("reasoning", {"auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"}, nullptr);
         oneOf("web", {"off", "local", "network"}, &webChanged);
         oneOf("web_tls", {"on", "off"}, &webChanged);
         oneOf("anonymous", {"on", "off"}, nullptr);
-        if (b.has("web_port")) {
-            const int v = b.integer("web_port", 0);
-            if (v < 1 || v > 65535 || v == desktop_.port) { fail(s, "choose a port between 1 and 65535 that the app does not use itself"); return; }
-            apply("web_port", std::to_string(v), &webChanged);
-        }
-        if (b.has("model")) for (auto& m : Engine::get().models()) if (m == b.str("model") && st.str("model") != m) { apply("model", m, &reload); st.set("mmproj", ""); }
-        if (b.has("context")) apply("context", std::to_string(std::max(0, std::min(1048576, b.integer("context", 0)))), &reload);
-        if (reload) Engine::get().stop();
+        number("web_port", 1, 65535, &webChanged);
+        number("context_max", 8192, 1048576, &reload);
+        number("threads", 0, 256, &reload);
+        number("parallel", 1, 8, nullptr);
+        number("agent_steps", 1, 200, nullptr);
+        number("command_timeout", 10, 86400, nullptr);
+        number("anonymous_max_tokens", 256, 131072, nullptr);
+        if (b.has("context")) { const int v = b.integer("context", 0); apply("context", std::to_string(v <= 0 ? 0 : std::max(4096, std::min(1048576, v))), &reload); }
+        if (b.has("search_url")) apply("search_url", search, nullptr);
+        if (b.has("web_host")) apply("web_host", sys::trim(b.str("web_host")), &webChanged);
+        if (b.has("tls_pfx")) apply("tls_pfx", pfx, &webChanged);
+        if (!b.str("tls_pfx_password").empty()) apply("tls_pfx_password", b.str("tls_pfx_password"), &webChanged);
+        if (b.has("model")) apply("model", model, &reload);
+        if (b.has("mmproj")) apply("mmproj", mmproj, &reload);
+        if (reload && !Engine::get().testState().running) Engine::get().stop();
         if (webChanged) restart_ = true;
         json(s, done); return;
     }

@@ -131,14 +131,17 @@ std::vector<std::pair<std::string, std::string>> allowedTools() {
     }
     return out;
 }
-void allowTool(const std::string& name, const std::string& path) {
-    auto v = allowedTools();
+void saveTools(const std::vector<std::pair<std::string, std::string>>& v) {
     std::lock_guard<std::mutex> g(g_toolsMutex);
-    v.erase(std::remove_if(v.begin(), v.end(), [&](const auto& t) { return sys::lower(t.first) == sys::lower(name); }), v.end());
-    v.push_back({name, path});
     std::string o = "# Tools the agent may use (you allowed each one). Delete a line to take the permission back.\r\n# name,path\r\n";
     for (auto& t : v) o += t.first + "," + t.second + "\r\n";
     sys::writeFile(sys::join(sys::dataDir(), "tools.csv"), o);
+}
+void allowTool(const std::string& name, const std::string& path) {
+    auto v = allowedTools();
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const auto& t) { return sys::lower(t.first) == sys::lower(name); }), v.end());
+    v.push_back({name, path});
+    saveTools(v);
 }
 bool validToolName(const std::string& n) {
     return !n.empty() && n.size() <= 60 && n.find_first_of("/\\:*?\"<>|,\r\n") == std::string::npos && n.find("..") == std::string::npos;
@@ -630,4 +633,17 @@ ToolResult run(AgentContext& c, const std::string& name, const std::string& argu
     return failed(name, "there is no tool with this name");
 }
 
+}  // namespace agent
+
+namespace agent {
+Json allowedToolsJson() {
+    Json out = Json::array();
+    for (auto& t : allowedTools()) { Json o = Json::object(); o["name"] = t.first; o["path"] = sys::toUtf8(t.second); out.push(o); }
+    return out;
+}
+void forgetTool(const std::string& name) {
+    auto v = allowedTools();
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const auto& t) { return t.first == name; }), v.end());
+    saveTools(v);
+}
 }  // namespace agent

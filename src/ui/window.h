@@ -3,4 +3,6 @@
 #include <string>
 
 int runWindow(const std::string& url, const std::string& origin);   // returns when the window is closed
-std::string pickFolder();      // the Windows folder dialog, "" when cancelled
+// the Windows file dialog; kind: "folder", "model" or "certificate"; "" when cancelled
+std::string pickPath(const std::string& kind);
+void setDarkTitle(bool dark);

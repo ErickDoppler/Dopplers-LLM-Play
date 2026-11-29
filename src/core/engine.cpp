@@ -61,7 +61,7 @@ std::string logProblem() {
 }  // namespace
 
 Engine& Engine::get() { static Engine e; return e; }
-Engine::~Engine() { stop(); }
+Engine::~Engine() { stop(); if (testThread_.joinable()) testThread_.join(); }
 
 bool Engine::installed() { return sys::exists(serverExe()); }
 
@@ -80,27 +80,36 @@ std::vector<std::string> Engine::models() {
     return out;
 }
 
+std::string Engine::modelPath(const std::string& model) {
+    const bool absolute = (model.size() > 2 && model[1] == ':') || model.rfind("\\\\", 0) == 0;
+    return absolute ? model : sys::join(sys::modelDir(), model);
+}
+
 std::string Engine::chosenModel() {
+    const std::string set = Settings::get().str("model");
+    if (!set.empty() && sys::exists(modelPath(set)) && !sys::isDir(modelPath(set))) return set;
     auto m = models();
-    for (const std::string& want : {Settings::get().str("model"), std::string(kDefaultModel)})
-        for (auto& f : m) if (!want.empty() && sys::lower(f) == sys::lower(want)) return f;
+    for (auto& f : m) if (sys::lower(f) == sys::lower(kDefaultModel)) return f;
     return m.empty() ? "" : m[0];
 }
 
+// The vision file chosen in the settings (or being tested), else a matching mmproj file next to the model.
 std::string Engine::visionFor(const std::string& model) {
-    std::string set = Settings::get().str("mmproj");
-    if (!set.empty() && sys::exists(sys::join(sys::modelDir(), set))) return set;
-    std::vector<std::string> all;
-    sys::listFiles(sys::modelDir(), all, 4);
+    std::string set;
+    if (testing_ && model == testModel_) set = testVision_;
+    else if (Settings::get().str("model").empty() || model == Settings::get().str("model")) set = Settings::get().str("mmproj");
+    if (!set.empty() && sys::exists(modelPath(set))) return set;
     const std::string name = sys::lower(sys::fileName(model));
-    const std::string dir = model.substr(0, model.size() - sys::fileName(model).size());
+    const std::string prefix = model.substr(0, model.size() - sys::fileName(model).size());   // folder as written, with the slash
+    std::vector<std::string> all;
+    sys::listFiles(modelPath(prefix.empty() ? std::string(".") : prefix.substr(0, prefix.size() - 1)), all, 0);
     for (auto& f : all) {
-        std::string n = sys::lower(sys::fileName(f));
-        if (n.rfind("mmproj-", 0) != 0 || f.substr(0, f.size() - sys::fileName(f).size()) != dir) continue;
+        const std::string n = sys::lower(f);
+        if (n.rfind("mmproj-", 0) != 0) continue;
         std::string base = n.substr(7);
-        size_t k = base.find_last_of('-');                           // drop "-Q8_0.gguf"
+        const size_t k = base.find_last_of('-');                      // drop "-Q8_0.gguf"
         if (k != std::string::npos) base = base.substr(0, k);
-        if (!base.empty() && name.rfind(base, 0) == 0) return f;
+        if (!base.empty() && name.rfind(base, 0) == 0) return prefix + f;
     }
     return "";
 }
@@ -133,15 +142,15 @@ std::vector<Device> Engine::devices(bool refresh) {
 // Context size from the memory that is free now, when the setting is 0.
 int Engine::pickContext(const std::string& model, const std::string& vision, const std::string& backend, const Device* d) {
     const int fixed = Settings::get().num("context");
-    const GgufInfo g = readGguf(sys::join(sys::modelDir(), model));
+    const GgufInfo g = readGguf(modelPath(model));
     if (fixed > 0) return fixed;
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     double budget = (double)ms.ullAvailPhys;
     // a graphics card with its own memory adds to the budget; integrated graphics shares the system memory
     const bool ownMemory = backend != "cpu" && d && (double)d->totalMiB * 1048576.0 < 0.4 * (double)ms.ullTotalPhys;
     if (ownMemory) budget += (double)d->freeMiB * 1048576.0;
-    budget -= (double)sys::fileSize(sys::join(sys::modelDir(), model));
-    if (!vision.empty()) budget -= (double)sys::fileSize(sys::join(sys::modelDir(), vision)) * 2;
+    budget -= (double)sys::fileSize(modelPath(model));
+    if (!vision.empty()) budget -= (double)sys::fileSize(modelPath(vision)) * 2;
     budget -= 4.0e9;                                                     // Windows, other programs, work buffers
     double tokens = budget * 0.6 / (double)g.kvBytesPerToken();
     double cap = Settings::get().num("context_max");
@@ -154,20 +163,51 @@ int Engine::pickContext(const std::string& model, const std::string& vision, con
     return ((int)tokens / 4096) * 4096;
 }
 
+// Mixture-of-experts models that do not fit on the card: llama.cpp's own fitting leaves the expert weights in system
+// memory and copies them to the card for every step, which is slow. Faster (measured 2.5x for Inkling-2 on a 12 GB
+// card): keep as many whole layers of experts on the card as fit - the layers a looped model runs three times first -
+// and let the processor compute the rest itself.
+std::string Engine::expertPlacement(const std::string& model, const Device& d, int context) {
+    const GgufInfo g = readGguf(modelPath(model));
+    if (g.expertBytes.empty()) return "";
+    double experts = 0;
+    for (auto& kv : g.expertBytes) experts += (double)kv.second;
+    const double dense = (double)sys::fileSize(modelPath(model)) - experts;
+    const double cache = (double)context * (double)g.kvBytesPerToken() + 3.0e8;
+    const double budget = (double)d.freeMiB * 1048576.0 - dense - cache - 9.0e8 /* work buffers */ - 6.0e8 /* margin */;
+    if (budget >= experts || budget <= 0) return "";          // everything fits, or not even the rest does
+
+    std::vector<int> order;
+    if (g.arch == "inkling2_loop") for (auto& kv : g.expertBytes) if (kv.first >= 6 && kv.first <= 17) order.push_back(kv.first);
+    for (auto& kv : g.expertBytes) if (std::find(order.begin(), order.end(), kv.first) == order.end()) order.push_back(kv.first);
+    double used = 0;
+    std::string cpu;
+    int onCard = 0;
+    for (int layer : order) {
+        const double size = (double)g.expertBytes.at(layer);
+        if (used + size <= budget) { used += size; onCard++; }
+        else cpu += (cpu.empty() ? "" : "|") + std::to_string(layer);
+    }
+    sys::log("experts of " + std::to_string(onCard) + " of " + std::to_string(g.expertBytes.size()) + " layers on " + d.id);
+    return " --no-op-offload -ngl 999 --fit off -ot \"blk\\.(" + cpu + ")\\..*_exps.*=CPU\"";
+}
+
 bool Engine::launch(const std::string& model, const Plan& p, std::string& err) {
     const std::string vision = visionFor(model);
     port_ = freePort();
     key_ = sys::randomHex(24);
     int parallel = std::max(1, std::min(8, Settings::get().num("parallel")));
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
-    std::string args = "-m \"" + sys::join(sys::modelDir(), model) + "\"";
-    if (!vision.empty()) args += " --mmproj \"" + sys::join(sys::modelDir(), vision) + "\"";
+    std::string args = "-m \"" + modelPath(model) + "\"";
+    if (!vision.empty()) args += " --mmproj \"" + modelPath(vision) + "\"";
     args += " --host 127.0.0.1 --port " + std::to_string(port_);
     args += " --no-ui --jinja --offline -np " + std::to_string(parallel) + " --kv-unified -c " + std::to_string(p.context);
     args += " --cache-ram " + std::string(ms.ullTotalPhys > 48000000000ull ? "8192" : "2048");
     if (p.backend == "cpu") args += " --device none -ngl 0 --no-mmproj-offload";
+
     else {
         args += " --device " + p.device;
+        args += p.placement;
         // on a small card the picture encoder would push model layers out of video memory: keep it on the processor
         for (auto& d : devices()) if (d.id == p.device && d.totalMiB < 20000) args += " --no-mmproj-offload";
     }
@@ -240,7 +280,13 @@ void Engine::loader(std::string model) {
             }
         }
         Plan p; p.backend = backend; p.device = d ? d->id : ""; p.context = pickContext(model, vision, backend, d);
+        if (d) p.placement = expertPlacement(model, *d, p.context);
         if (launch(model, p, err)) { ok = true; break; }
+        if (!p.placement.empty() && !abort_) {             // let the engine decide by itself instead
+            sys::log("expert placement failed: " + err);
+            p.placement.clear();
+            if (launch(model, p, err)) { ok = true; break; }
+        }
         sys::log("backend " + backend + " failed: " + err);
         if (abort_) break;
     }
@@ -250,15 +296,82 @@ void Engine::loader(std::string model) {
     info_.loadSeconds = sys::now() - t0;
 }
 
+bool Engine::startTest(const std::string& model, const std::string& vision, std::string& err) {
+    std::lock_guard<std::mutex> t(testStart_);
+    if (testing_) { err = "a test is already running"; return false; }
+    if (model.empty()) { err = "type the model file first"; return false; }
+    if (testThread_.joinable()) testThread_.join();
+    {
+        std::lock_guard<std::mutex> g(m_);
+        test_ = TestState(); test_.running = true; test_.stage = "reading the file"; test_.path = modelPath(model);
+    }
+    testCancel_ = false; testModel_ = model; testVision_ = vision; testing_ = true;
+    testThread_ = std::thread([this, model, vision] { runTest(model, vision); });
+    return true;
+}
+
+TestState Engine::testState() { std::lock_guard<std::mutex> g(m_); return test_; }
+
+void Engine::runTest(const std::string& model, const std::string& vision) {
+    auto stage = [&](const std::string& s) { std::lock_guard<std::mutex> g(m_); test_.stage = s; };
+    auto finish = [&](bool ok, const std::string& result) {
+        halt();                                              // the chosen model loads again with the next message
+        std::lock_guard<std::mutex> g(m_);
+        test_.running = false; test_.ok = ok && !testCancel_;
+        test_.result = testCancel_ ? std::string("The test was stopped.") : result;
+        testing_ = false;
+    };
+    const std::string path = modelPath(model);
+    if (!sys::exists(path) || sys::isDir(path)) return finish(false, "There is no such file.");
+    const GgufInfo g = readGguf(path);
+    if (!g.ok) return finish(false, "This is not a .gguf model file (the engine reads GGUF only).");
+    if (g.arch == "clip" || g.arch == "mmproj") return finish(false, "This is a vision file, not a language model. Put it in the Vision file field.");
+    if (!vision.empty() && !readGguf(modelPath(vision)).ok) return finish(false, "The vision file cannot be read as GGUF.");
+    const unsigned long long bytes = sys::fileSize(path);
+    MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
+    const std::string about = (g.name.empty() ? sys::fileName(path) : g.name) + " (" + g.arch + ", " + sys::humanSize(bytes) + ")";
+    if (!installed()) return finish(false, about + ": the engine is not installed yet. Download it below first.");
+    stage("loading " + about);
+    halt();
+    startModel(model);
+    for (;;) {
+        const EngineInfo i = info();
+        if (i.phase == "ready") break;
+        if (testCancel_) return finish(false, "");
+        if (i.phase != "starting") {
+            std::string why = i.error.empty() ? "the engine did not start" : i.error;
+            if (bytes > ms.ullTotalPhys) why += ". The file is larger than the memory of this PC (" + sys::humanSize(ms.ullTotalPhys) + ")";
+            return finish(false, about + ": " + why + ".");
+        }
+        Sleep(200);
+    }
+    const EngineInfo i = info();
+    stage("asking a short question");
+    Json msgs = Json::array(), u = Json::object();
+    u["role"] = "user"; u["content"] = "Reply with the single word OK."; msgs.push(u);
+    std::string answer;
+    const Reply r = chat(msgs, Json::array(), "none", 400, testCancel_, [&](const Delta& d) { answer += d.text + d.reasoning; });
+    if (!r.ok) return finish(false, about + " loads, but cannot answer: " + r.error);
+    if (sys::trim(answer).empty()) return finish(false, about + " loads, but its answer is empty (no chat template?).");
+    const char* where = i.backend == "cpu" ? "the processor" : i.backend == "cuda" ? "CUDA" : "Vulkan";
+    char b[200];
+    snprintf(b, sizeof b, " loads on %s in %.0f s, context %d K, %.1f tokens per second, pictures: %s.",
+             where, i.loadSeconds, i.context / 1024, r.tokensPerSecond, i.vision ? "yes" : "no");
+    finish(true, about + b);
+}
+
 void Engine::start() {
+    if (!testing_) startModel(chosenModel());
+}
+
+void Engine::startModel(const std::string& model) {
     std::lock_guard<std::mutex> s(startStop_);
-    const std::string model = chosenModel();
     {
         std::lock_guard<std::mutex> g(m_);
         if (info_.phase == "starting" || info_.phase == "ready") return;
         info_ = EngineInfo();
-        if (!sys::exists(serverExe())) { info_.phase = "failed"; info_.error = "the engine is not installed yet: open Setup and download it"; return; }
-        if (model.empty()) { info_.phase = "failed"; info_.error = "there is no model yet: open Setup and download one"; return; }
+        if (!sys::exists(serverExe())) { info_.phase = "failed"; info_.error = "the engine is not installed yet: open Settings and download it"; return; }
+        if (model.empty()) { info_.phase = "failed"; info_.error = "there is no model yet: open Settings and download one"; return; }
         info_.phase = "starting"; info_.model = model;
     }
     if (th_.joinable()) th_.join();
@@ -275,6 +388,11 @@ void Engine::killProcess() {
 }
 
 void Engine::stop() {
+    if (testing_) testCancel_ = true;
+    halt();
+}
+
+void Engine::halt() {
     std::lock_guard<std::mutex> s(startStop_);
     abort_ = true;
     if (th_.joinable()) th_.join();
@@ -294,6 +412,10 @@ EngineInfo Engine::info() {
 }
 
 bool Engine::waitReady(const std::atomic<bool>& cancel, std::string& err) {
+    while (testing_) {                      // a model test borrows the engine for a moment
+        if (cancel) { err = "cancelled"; return false; }
+        Sleep(200);
+    }
     EngineInfo i = info();
     if (i.phase == "ready") return true;
     start();

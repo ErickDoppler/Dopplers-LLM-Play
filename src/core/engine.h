@@ -13,6 +13,8 @@
 
 struct Device { std::string id, name; unsigned long long totalMiB = 0, freeMiB = 0; };
 
+struct TestState { bool running = false, ok = false; std::string stage, result, path; };
+
 struct EngineInfo {
     std::string phase = "stopped";     // stopped, starting, ready, failed
     std::string error, model, backend, device;
@@ -41,15 +43,28 @@ public:
     std::vector<Device> devices(bool refresh = false);
     bool installed();                                  // llama-server.exe is there
     void start();                                      // returns at once; loading goes on in the background
-    void stop();
+    void stop();                                       // also ends a model test
+    static std::string modelPath(const std::string& model);   // names are relative to MODEL, full paths are kept
+    // loads a model, asks it one short question and reports; the chosen model stays chosen
+    bool startTest(const std::string& model, const std::string& vision, std::string& err);
+    TestState testState();
     bool waitReady(const std::atomic<bool>& cancel, std::string& err);   // starts the engine when needed
     EngineInfo info();
     // maxTokens: limit of the answer, 0 = none
     Reply chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                const std::function<void(const Delta&)>& onDelta);
 private:
-    struct Plan { std::string backend, device; int context = 0; };
+    struct Plan { std::string backend, device, placement; int context = 0; };
+    std::string expertPlacement(const std::string& model, const Device& d, int context);
     void loader(std::string model);
+    void startModel(const std::string& model);
+    void halt();
+    void runTest(const std::string& model, const std::string& vision);
+    std::thread testThread_;
+    std::mutex testStart_;
+    std::atomic<bool> testing_{false}, testCancel_{false};
+    std::string testModel_, testVision_;
+    TestState test_;
     bool launch(const std::string& model, const Plan& p, std::string& err);
     int pickContext(const std::string& model, const std::string& vision, const std::string& backend, const Device* d);
     void killProcess();

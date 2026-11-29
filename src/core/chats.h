@@ -38,6 +38,7 @@ public:
     bool answer(const std::string& owner, const std::string& id, int askId, const std::string& choice, const std::string& value);
     bool setProject(const std::string& owner, const std::string& id, const std::string& folder, std::string& err);
     void stop(const std::string& owner, const std::string& id);
+    bool anyBusy();
     bool rename(const std::string& owner, const std::string& id, const std::string& title, std::string& err);
     bool move(const std::string& owner, const std::string& id, const std::string& group, std::string& err);
     // copy of a chat, up to and including message `upto` (-1: all of it)

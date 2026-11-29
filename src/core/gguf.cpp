@@ -2,6 +2,9 @@
 #include "util/sys.h"
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
+#include <algorithm>
+#include <vector>
 
 unsigned long long GgufInfo::kvBytesPerToken() const {
     // Inkling-2 looped: only 4 of 24 layers keep everything (8 applications with the loop), measured 32 KiB per token
@@ -58,7 +61,7 @@ GgufInfo readGguf(const std::string& path) {
     Reader r{f};
     char magic[4] = {};
     if (fread(magic, 1, 4, f) != 4 || std::string(magic, 4) != "GGUF") { fclose(f); return g; }
-    uint32_t version = r.get<uint32_t>(); r.get<uint64_t>(); uint64_t kvs = r.get<uint64_t>();
+    uint32_t version = r.get<uint32_t>(); uint64_t tensors = r.get<uint64_t>(); uint64_t kvs = r.get<uint64_t>();
     unsigned long long embedding = 0, heads = 0;
     for (uint64_t i = 0; i < kvs && r.ok && version >= 2; i++) {
         std::string key = r.str(); uint32_t type = r.get<uint32_t>();
@@ -73,6 +76,28 @@ GgufInfo readGguf(const std::string& path) {
         else if (ends(".attention.head_count_kv")) g.headKv = v;
         else if (ends(".attention.key_length")) g.keyLen = v;
         else if (ends(".attention.value_length")) g.valueLen = v;
+    }
+    // the tensor list: a tensor ends where the next one begins
+    std::vector<std::pair<uint64_t, int>> starts;          // offset, layer of an expert tensor or -1
+    for (uint64_t i = 0; i < tensors && i < 100000 && r.ok && version >= 2; i++) {
+        const std::string name = r.str();
+        const uint32_t dims = r.get<uint32_t>();
+        if (dims > 8) { r.ok = false; break; }
+        r.skip(8ull * dims + 4);
+        const uint64_t offset = r.get<uint64_t>();
+        int layer = -1;
+        if (name.rfind("blk.", 0) == 0 && name.find("_exps") != std::string::npos) layer = atoi(name.c_str() + 4);
+        starts.push_back({offset, layer});
+    }
+    if (r.ok && !starts.empty()) {
+        const long long header = _ftelli64(f);
+        _fseeki64(f, 0, SEEK_END);
+        const long long data = _ftelli64(f) - header;
+        std::sort(starts.begin(), starts.end());
+        for (size_t i = 0; i < starts.size(); i++) {
+            const uint64_t end = i + 1 < starts.size() ? starts[i + 1].first : (uint64_t)data;
+            if (starts[i].second >= 0 && end > starts[i].first) g.expertBytes[starts[i].second] += end - starts[i].first;
+        }
     }
     fclose(f);
     if (!g.headKv) g.headKv = heads;

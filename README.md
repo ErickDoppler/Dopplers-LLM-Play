@@ -12,7 +12,7 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 ## Status: early (milestone 3)
 Works now: download setup; chat with streaming answers, pictures and text files; chat management; web access with HTTPS
 and users; the assistant's file, command, web and download tools with permission questions; downloadable artifacts;
-chat compression.
+chat compression; a settings menu with a model test; day and night mode.
 
 Not yet: Dopplers Bakery and 3D Curtain tools, system tray, new icons. See [docs/SPEC.md](docs/SPEC.md).
 
@@ -28,17 +28,21 @@ One desktop PC (RTX 3080 Ti 12 GB, Ryzen 9 5950X, 128 GB), Inkling-2-Mini IQ4_NL
 
 | Backend | Context | Speed |
 |---|---|---|
-| CUDA | 32 K | 12 - 14 |
-| Vulkan | 32 K | about 10 |
+| CUDA | 32 K | 28 - 31 |
+| Vulkan | 32 K | about 13 |
 | CPU (4 to 16 threads) | 8 K - 128 K | about 8 |
+
+The model (17.6 GB) does not fit on a 12 GB card, so part of it stays in system memory and the processor computes
+that part; the app keeps the layers the model uses most on the card. A smaller model that fits entirely is far faster
+(Qwen3-4B: about 135 tokens per second on the same PC).
 
 The model thinks before it answers, so a short reply can still take a while. Laptops with integrated graphics have
 not been tested yet; their slower memory will make them slower than this.
 
 ## Web access
-Off until you switch it on in **Setup and settings > Web access** (or in `DATA\settings.csv`).
+Off until you switch it on in **Settings > Web access** (or in `DATA\settings.csv`).
 
-1. Add users: **Manage users...**, or run `DATA\PlayUsers.exe` (add, set password, remove, enable, disable). Passwords are
+1. Add users: **Settings > Users**, or run `DATA\PlayUsers.exe` (add, set password, remove, enable, disable). Passwords are
    stored in `DATA\users.csv` as MD5 hashes. Changes work at once.
 2. Choose **Browsers on this PC** or **Network and internet**, and a port (8443). Windows may ask to allow the app
    through the firewall.

@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>try { if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
 <title>Dopplers LLM Play</title>
 <style>
-:root{color-scheme:dark;--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b;--lw:260px;--rw:260px}
+:root{color-scheme:dark;--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#ffc53d;--code:#0e1014;--shade:#000a;--lw:260px;--rw:260px}
+:root[data-theme="light"]{color-scheme:light;--bg:#ffffff;--panel:#f4f5f8;--panel2:#e9ebf1;--line:#d3d7e0;--text:#1c1f26;--dim:#5d6578;--acc:#2f66e0;--ok:#1e8e5a;--bad:#c62828;--warn:#8a5a00;--code:#f0f2f6;--shade:#0006}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif;overscroll-behavior:none}
 button,select,textarea,input{font:inherit;color:inherit}
 button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
 button:hover{border-color:var(--acc)}
 button:disabled{opacity:.45;cursor:default}
+header button{white-space:nowrap}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
 select,input,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
 [hidden]{display:none!important}
@@ -41,7 +44,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 header{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
 #status{flex:1;color:var(--dim);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--dim);margin-right:7px}
-.dot.ready{background:var(--ok)}.dot.starting{background:#ffc53d}.dot.failed{background:var(--bad)}
+.dot.ready{background:var(--ok)}.dot.starting{background:var(--warn)}.dot.failed{background:var(--bad)}
 #who{color:var(--dim);font-size:13px;max-width:140px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #scroll{flex:1;overflow:auto}
 #msgs{max-width:860px;margin:0 auto;padding:18px 16px}
@@ -50,9 +53,9 @@ header{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1p
 .msg.user .body{background:var(--panel2);border-radius:14px;padding:8px 14px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.assistant .body{overflow-wrap:anywhere}
 .body p{margin:.4em 0;white-space:pre-wrap}
-.body pre{background:#0e1014;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;position:relative}
+.body pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;position:relative}
 .body code{font-family:Consolas,monospace;font-size:13.5px}
-.body :not(pre)>code{background:#0e1014;border-radius:4px;padding:1px 4px}
+.body :not(pre)>code{background:var(--code);border-radius:4px;padding:1px 4px}
 .body h3{margin:.7em 0 .2em;font-size:1.08em}
 pre button{position:absolute;right:6px;top:6px;font-size:12px;padding:1px 8px}
 details{color:var(--dim);font-size:13.5px;margin-bottom:6px}
@@ -77,9 +80,9 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .step div{font-family:Consolas,monospace;font-size:12.5px;margin-top:5px;overflow-wrap:anywhere}
 .summary{border-top:1px dashed var(--line);border-bottom:1px dashed var(--line);padding:6px 0;margin-bottom:18px}
 .ask{border:1px solid var(--acc);border-radius:10px;padding:12px;margin:8px 0;background:var(--panel)}
-.ask pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font:12.5px/1.45 Consolas,monospace;background:#0e1014;border-radius:8px;padding:8px}
+.ask pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font:12.5px/1.45 Consolas,monospace;background:var(--code);border-radius:8px;padding:8px}
 .ask .buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.ask .warn{color:#ffc53d;font-size:13px}
+.ask .warn{color:var(--warn);font-size:13px}
 .task.asking{border:1px solid var(--acc)}
 .art{display:block;color:var(--text);text-decoration:none;background:var(--panel2);border-radius:8px;padding:6px 10px;margin-bottom:6px;overflow-wrap:anywhere}
 .art small{display:block;color:var(--dim)}
@@ -90,15 +93,23 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .task small{color:var(--dim);display:block}
 .bar{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:5px 0}
 .bar i{display:block;height:100%;background:var(--acc)}
-.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+.modal{position:fixed;inset:0;background:var(--shade);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
 .dlg{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:600px;max-width:100%;max-height:100%;overflow:auto;padding:18px 20px}
 .dlg.small{width:380px}
+.dlg.wide{width:720px;height:min(720px,100%);display:flex;flex-direction:column}
+.dlg.wide section{flex:1;overflow:auto;padding-right:4px}
+#tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px}
+#tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.row small{display:block;color:var(--dim)}
+.good{color:var(--ok)}
 .dlg h2{margin:0 0 8px;font-size:18px}
 .dlg h4{margin:16px 0 4px}
 .pack{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .pack small{color:var(--dim);display:block}
 .field{display:flex;gap:10px;align-items:center;margin:8px 0}
-.field label{width:110px;color:var(--dim);flex:none}
+.field label{width:120px;color:var(--dim);flex:none}
 .field select,.field input{flex:1;min-width:0}
 .right{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 #menu{position:fixed;z-index:20;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:5px;min-width:170px;max-width:80vw;max-height:80vh;overflow:auto;box-shadow:0 8px 30px #000a}
@@ -112,11 +123,19 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  .grip{display:none}
  #shade.on{display:block;position:fixed;inset:0;background:#0007;z-index:4}
  #effort{max-width:78px}
+ header{flex-wrap:wrap}
+ #status{order:9;flex-basis:100%}
+ header #tRight{margin-left:auto}
+ .field{flex-wrap:wrap}
+ .field label{width:100%}
+ .row{flex-wrap:wrap}
+ .row span{flex-basis:100%}
  header{padding:8px}
  #who{display:none}
  #project{max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
  header button{padding:6px 9px}
 }
+@media (max-width:460px){ #effort{display:none} }
 </style>
 </head>
 <body>
@@ -124,7 +143,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  <aside id="left" hidden>
   <div class="pad"><button class="primary" id="new" style="flex:1">+ New chat</button><button id="newGroup" title="New group">&#128193;+</button></div>
   <div id="chats"></div>
-  <div class="pad"><button id="openSetup" style="flex:1" hidden>Setup and settings</button></div>
+  <div class="pad"><button id="openSetup" style="flex:1" hidden>Settings</button></div>
   <div class="grip" data-side="l"></div>
  </aside>
  <main>
@@ -135,6 +154,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
    <button id="compress" hidden>Compress</button>
    <button id="power" hidden>Load model</button>
    <span id="who"></span>
+   <button id="theme" title="Day or night mode">&#9728;</button>
    <button id="login" hidden>Log in</button>
    <button id="tRight" title="Tasks and artifacts">&#9783;</button>
   </header>
@@ -162,32 +182,82 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 <div id="shade"></div>
 <div id="menu" hidden></div>
 
-<div class="modal" id="setup" hidden><div class="dlg">
- <h2>Setup and settings</h2>
- <div id="pcinfo" class="meta"></div>
- <div id="vc" class="err"></div>
- <div id="packs"></div>
- <div id="dlbox"></div>
- <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div>
- <h4>Model</h4>
- <div class="field"><label>Model</label><select id="model"></select></div>
- <div class="field"><label>Run on</label><select id="backend">
-  <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
-  <option value="vulkan">Vulkan (any graphics)</option><option value="cpu">Processor only</option></select></div>
- <div class="field"><label>Context</label><select id="context">
-  <option value="0">Automatic (from free memory)</option><option value="8192">8 K</option><option value="16384">16 K</option>
-  <option value="32768">32 K</option><option value="65536">64 K</option><option value="131072">128 K</option>
-  <option value="262144">256 K</option><option value="524288">512 K</option></select></div>
- <h4>Web access</h4>
- <div class="field"><label>Who can reach</label><select id="web">
-  <option value="off">Off</option><option value="local">Browsers on this PC</option><option value="network">Network and internet</option></select></div>
- <div class="field"><label>Port</label><input id="web_port" type="number" min="1" max="65535"></div>
- <div class="field"><label>Encryption</label><select id="web_tls">
-  <option value="on">HTTPS</option><option value="off">Plain HTTP (this PC only, behind a reverse proxy)</option></select></div>
- <div class="field"><label>Anonymous</label><select id="anonymous">
-  <option value="on">Visitors may chat without logging in</option><option value="off">Everybody must log in</option></select></div>
- <div id="webinfo" class="meta" style="display:block"></div>
- <div class="right"><button id="users">Manage users...</button></div>
+<div class="modal" id="setup" hidden><div class="dlg wide">
+ <h2>Settings</h2>
+ <div id="tabs">
+  <button data-tab="general">General</button><button data-tab="models">Models</button><button data-tab="webtab">Web access</button>
+  <button data-tab="userstab">Users</button><button data-tab="toolstab">Allowed tools</button>
+ </div>
+
+ <section data-page="general">
+  <div class="field"><label>Appearance</label><select id="themeSel"><option value="dark">Night</option><option value="light">Day</option></select></div>
+  <div class="field"><label>Thinking</label><select id="reasoning">
+   <option value="auto">Automatic</option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option>
+   <option value="medium">medium</option><option value="high">high</option><option value="xhigh">extra high</option><option value="max">max</option></select></div>
+  <div class="field"><label>Chats at once</label><input id="parallel" type="number" min="1" max="8" title="Takes effect after a restart of the app"></div>
+  <div class="field"><label>Step limit</label><input id="agent_steps" type="number" min="1" max="200" title="Most tool steps in one answer"></div>
+  <div class="field"><label>Command limit</label><input id="command_timeout" type="number" min="10" max="86400" title="Longest run time of one command, seconds"></div>
+  <div class="field"><label>Web search</label><input id="search_url" title="Search address; the search words are added at the end"></div>
+  <div class="meta">"Chats at once" takes effect after a restart of the app.</div>
+ </section>
+
+ <section data-page="models">
+  <div id="pcinfo" class="meta"></div>
+  <div id="vc" class="err"></div>
+  <h4>Language model</h4>
+  <div class="field"><label>Model file</label><input id="model" list="modelList" placeholder="File in MODEL, or a full path such as D:\Models\model.gguf" spellcheck="false">
+   <button type="button" id="modelBrowse">Browse...</button></div>
+  <datalist id="modelList"></datalist>
+  <div class="field"><label>Vision file</label><input id="mmproj" placeholder="Empty = the matching mmproj file next to the model" spellcheck="false">
+   <button type="button" id="mmprojBrowse">Browse...</button></div>
+  <div class="right"><button id="modelTest">Test</button><button class="primary" id="modelUse">Use this model</button></div>
+  <div id="testbox"></div>
+  <div class="field"><label>Run on</label><select id="backend">
+   <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
+   <option value="vulkan">Vulkan (any graphics)</option><option value="cpu">Processor only</option></select></div>
+  <div class="field"><label>Context</label><select id="context">
+   <option value="0">Automatic (from free memory)</option><option value="8192">8 K</option><option value="16384">16 K</option>
+   <option value="32768">32 K</option><option value="65536">64 K</option><option value="131072">128 K</option>
+   <option value="262144">256 K</option><option value="524288">512 K</option></select></div>
+  <div class="field"><label>Automatic limit</label><input id="context_max" type="number" min="8192" max="1048576" step="4096" title="Upper limit of the automatic context size"></div>
+  <div class="field"><label>CPU threads</label><input id="threads" type="number" min="0" max="256" title="0 = automatic"></div>
+  <h4>Downloads</h4>
+  <div id="packs"></div>
+  <div id="dlbox"></div>
+  <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div>
+ </section>
+
+ <section data-page="webtab">
+  <div class="field"><label>Who can reach</label><select id="web">
+   <option value="off">Off</option><option value="local">Browsers on this PC</option><option value="network">Network and internet</option></select></div>
+  <div class="field"><label>Port</label><input id="web_port" type="number" min="1" max="65535"></div>
+  <div class="field"><label>Encryption</label><select id="web_tls">
+   <option value="on">HTTPS</option><option value="off">Plain HTTP (this PC only, behind a reverse proxy)</option></select></div>
+  <div class="field"><label>Proxy domain</label><input id="web_host" placeholder="Only for plain HTTP behind a reverse proxy" spellcheck="false"></div>
+  <div class="field"><label>Certificate</label><input id="tls_pfx" placeholder="Your .pfx file; empty = self-signed" spellcheck="false"><button type="button" id="pfxBrowse">Browse...</button></div>
+  <div class="field"><label>Its password</label><input id="tls_pfx_password" type="password" autocomplete="new-password" placeholder="Unchanged when empty"></div>
+  <div class="field"><label>Anonymous</label><select id="anonymous">
+   <option value="on">Visitors may chat without logging in</option><option value="off">Everybody must log in</option></select></div>
+  <div class="field"><label>Their limit</label><input id="anonymous_max_tokens" type="number" min="256" max="131072" title="Longest answer for anonymous visitors, tokens"></div>
+  <div id="webinfo" class="meta" style="display:block"></div>
+ </section>
+
+ <section data-page="userstab">
+  <div id="userlist"></div>
+  <h4>Add a user</h4>
+  <form id="userForm">
+   <div class="field"><label>Name</label><input id="uname" maxlength="32" required autocomplete="off" spellcheck="false"></div>
+   <div class="field"><label>Password</label><input id="upass" type="password" required minlength="6" autocomplete="new-password"></div>
+   <div class="field"><label>Repeat</label><input id="upass2" type="password" required minlength="6" autocomplete="new-password"></div>
+   <div class="right"><button class="primary">Add user</button></div>
+  </form>
+ </section>
+
+ <section data-page="toolstab">
+  <div class="meta">Programs the assistant may use. You allowed each one when it asked.</div>
+  <div id="toollist"></div>
+ </section>
+
  <div class="right"><button id="close">Close</button></div>
 </div></div>
 
@@ -259,10 +329,11 @@ function md5(str) {
 function dialog(title, value, yes, input) {
   return new Promise(resolve => {
     $("askTitle").textContent = title; $("askInput").hidden = !input; $("askInput").value = value || "";
+    $("askInput").type = input === "password" ? "password" : "text";
     $("askYes").textContent = yes; $("askNo").hidden = yes === "Close"; $("askBox").hidden = false;
     if (input) { $("askInput").focus(); $("askInput").select(); } else $("askYes").focus();
-    const end = v => { $("askBox").hidden = true; resolve(v); };
-    $("askForm").onsubmit = e => { e.preventDefault(); end(input ? $("askInput").value.trim() || null : true); };
+    const end = v => { $("askBox").hidden = true; $("askInput").value = ""; resolve(v); };
+    $("askForm").onsubmit = e => { e.preventDefault(); end(!input ? true : input === "password" ? $("askInput").value || null : $("askInput").value.trim() || null); };
     $("askNo").onclick = () => end(null);
   });
 }
@@ -626,7 +697,7 @@ function renderState() {
   if (e.phase === "starting") t = "Loading " + short(e.model) + (e.backend ? " on " + e.backend.toUpperCase() : "") + "...";
   if (e.phase === "ready") t = short(e.model) + (e.backend ? " · " + e.backend.toUpperCase() : "") + (e.context ? " · context " + Math.round(e.context / 1024) + " K" : "") + (e.vision ? " · sees pictures" : "");
   if (e.phase === "failed") t = e.error;
-  if (state.setup && !state.setup.ready) t = "Setup needed: open Setup and settings";
+  if (state.setup && !state.setup.ready) t = "Setup needed: open Settings";
   st.append(t); st.title = t;
   if (state.setup) {
     $("power").textContent = e.phase === "ready" || e.phase === "starting" ? "Unload" : "Load model";
@@ -662,6 +733,15 @@ function options(sel, values, current) {
   if (sel.dataset.key !== key) { sel.textContent = ""; for (const v of values) { const o = el("option", "", v); o.value = v; sel.append(o); } sel.dataset.key = key; }
   sel.value = current;
 }
+// a field shows the stored value; what the user is typing is only replaced when the stored value changes
+function show(id, value) {
+  const e = $(id), v = String(value);
+  if (e.dataset.last !== v && document.activeElement !== e) { e.value = v; e.dataset.last = v; }
+}
+const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.key === k) return false; box.dataset.key = k; box.textContent = ""; return true; };
+const NUMBERS = ["context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
+const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
+               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens"];
 function renderSetup() {
   const s = state.setup, w = state.web;
   if (!s) return;
@@ -673,9 +753,7 @@ function renderSetup() {
     $("vc").append("The engine needs the Microsoft Visual C++ runtime, which is missing. ", a);
   }
   const box = $("packs");
-  const key = s.packs.map(p => p.id + p.installed).join();
-  if (box.dataset.key !== key) {
-    box.dataset.key = key; box.textContent = "";
+  if (redraw(box, s.packs.map(p => p.id + p.installed))) {
     for (const p of s.packs) {
       const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id;
       c.checked = !p.installed && (p.required || p.id === "vision"); c.disabled = p.installed;
@@ -688,19 +766,76 @@ function renderSetup() {
   else if (d.failed) db.append(el("div", "err", "Download failed: " + d.error));
   $("dlStart").disabled = d.running || s.packs.every(p => p.installed);
   $("dlCancel").hidden = !d.running;
-  options($("model"), s.models, s.model);
-  for (const id of ["backend", "context", "web", "web_port", "web_tls", "anonymous"])
-    if (document.activeElement !== $(id)) $(id).value = String(s.settings[id]);
+
+  for (const id of PLAIN) show(id, s.settings[id]);
+  show("model", s.settings.model || s.model); show("mmproj", s.settings.mmproj);
+  const list = $("modelList");
+  if (redraw(list, s.models)) for (const m of s.models) { const o = el("option"); o.value = m; list.append(o); }
+  $("themeSel").value = theme();
   $("web_tls").disabled = s.settings.web === "network";
   if (s.settings.web === "network") $("web_tls").value = "on";
-  const info = $("webinfo"), ik = JSON.stringify(w);
-  if (info.dataset.key !== ik) {
-    info.dataset.key = ik; info.textContent = "";
-    info.append(el("div", "", w.users ? w.users + " user(s) can log in." : "No users yet: add them with Manage users."));
+  $("tls_pfx_password").placeholder = s.settings.has_pfx_password ? "Set - leave empty to keep it" : "Only if your file has one";
+
+  const t = s.test, tb = $("testbox");
+  if (redraw(tb, t)) {
+    if (t.running) tb.append(el("div", "meta", "Testing: " + t.stage + "..."));
+    else if (t.result) tb.append(el("div", t.ok ? "good" : "err", (t.ok ? "✓ Works. " : "✕ Does not work. ") + t.result), el("div", "meta", t.path));
+  }
+  $("modelTest").textContent = t.running ? "Stop test" : "Test";
+  $("modelTest").dataset.running = t.running ? "1" : "";
+  $("modelUse").disabled = t.running;
+
+  const info = $("webinfo");
+  if (redraw(info, w)) {
+    info.append(el("div", "", w.users ? w.users + " user(s) can log in." : "No users yet: add them on the Users page."));
     if (w.error) info.append(el("div", "err", "Web access failed: " + w.error));
     for (const u of w.urls) { const a = el("a", "", u); a.href = u; a.target = "_blank"; a.style.cssText = "color:var(--acc);display:block"; info.append(a); }
-    if (w.fingerprint) info.append(el("div", "", "Self-signed or own certificate, SHA-256: " + w.fingerprint));
+    if (w.fingerprint) info.append(el("div", "", "Certificate, SHA-256: " + w.fingerprint));
   }
+
+  const ul = $("userlist");
+  if (redraw(ul, s.users)) {
+    if (!s.users.length) ul.append(el("div", "meta", "There are no web users yet."));
+    for (const u of s.users) {
+      const row = el("div", "row"), name = el("span", "", u.name);
+      name.append(el("small", "", u.enabled ? "enabled" : "disabled"));
+      const pw = el("button", "", "New password"), onoff = el("button", "", u.enabled ? "Disable" : "Enable"), del = el("button", "", "Delete");
+      pw.onclick = act(async () => {
+        const a = await dialog("New password for " + u.name + " (6 characters or more)", "", "OK", "password");
+        if (!a) return;
+        if (a.length < 6) throw new Error("The password needs at least 6 characters.");
+        const again = await dialog("Repeat the new password", "", "OK", "password");
+        if (!again) return;
+        if (a !== again) throw new Error("The two passwords differ.");
+        await post("/api/user", { action: "password", name: u.name, md5: md5(a) });
+        await tell("The password of " + u.name + " is changed.");
+      });
+      onoff.onclick = act(() => post("/api/user", { action: u.enabled ? "disable" : "enable", name: u.name }));
+      del.onclick = act(async () => { if (await confirm_("Delete the user " + u.name + "? Their chats stay in the OUTPUT folder.", "Delete")) await post("/api/user", { action: "remove", name: u.name }); });
+      row.append(name, pw, onoff, del); ul.append(row);
+    }
+  }
+  const tl = $("toollist");
+  if (redraw(tl, s.tools)) {
+    if (!s.tools.length) tl.append(el("div", "meta", "None yet."));
+    for (const x of s.tools) {
+      const row = el("div", "row"), name = el("span", "", x.name), rm = el("button", "", "Remove");
+      name.append(el("small", "", x.path));
+      rm.onclick = act(() => post("/api/tool", { action: "remove", name: x.name }));
+      row.append(name, rm); tl.append(row);
+    }
+  }
+}
+
+// ---------- day and night ----------
+const theme = () => document.documentElement.dataset.theme === "light" ? "light" : "dark";
+function setTheme(t) {
+  if (t === "light") document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+  store.set("theme", t);
+  $("theme").textContent = t === "light" ? "☾" : "☀";
+  $("theme").title = t === "light" ? "Switch to night mode" : "Switch to day mode";
+  $("themeSel").value = t;
+  if (me && me.desktop) post("/api/theme", { dark: t !== "light" }).catch(() => {});     // the window's title bar follows
 }
 
 function reset() {
@@ -728,7 +863,9 @@ async function poll() {
         if ($("loginBox").hidden) showLogin();
       } else {
         if (me && (me.kind !== j.me.kind || me.name !== j.me.name)) { reset(); polling = false; return poll(); }
+        const first = !me;
         me = j.me; state = j; renderWho();
+        if (first && me.desktop) setTheme(theme());
         if (!chatId || j.chatGone) {
           if (me.kind === "guest") { if (j.chatGone) { reset(); polling = false; return poll(); } }
           else {
@@ -755,7 +892,14 @@ function open(id) {
   listKey = "";
   clearTimeout(timer); timer = setTimeout(poll, 0);
 }
-function showSetup() { if (me && me.desktop) { $("setup").hidden = false; $("packs").dataset.key = ""; $("webinfo").dataset.key = ""; if (state) renderSetup(); } }
+function showSetup() {
+  if (!me || !me.desktop) return;
+  $("setup").hidden = false;
+  for (const e of document.querySelectorAll("#setup [data-key]")) delete e.dataset.key;
+  for (const e of document.querySelectorAll("#setup [data-last]")) delete e.dataset.last;
+  tab(state && state.setup && !state.setup.ready ? "models" : store.get("tab") || "general");
+  if (state) renderSetup();
+}
 function showLogin() { $("lerr").textContent = ""; $("lpass").value = ""; $("loginBox").hidden = false; $("luser").focus(); }
 
 function renderPending() {
@@ -813,15 +957,50 @@ $("project").onclick = act(async () => {
 });
 $("compress").onclick = act(() => post("/api/compress", { chat: chatId }));
 $("openSetup").onclick = showSetup;
-$("close").onclick = () => { $("setup").hidden = true; };
+$("close").onclick = () => { $("setup").hidden = true; $("tls_pfx_password").value = $("upass").value = $("upass2").value = ""; };
 $("dlStart").onclick = act(() => post("/api/download", { ids: [...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value) }));
 $("dlCancel").onclick = act(() => post("/api/download/cancel"));
-$("users").onclick = act(() => post("/api/users"));
-for (const id of ["model", "backend", "context", "web", "web_port", "web_tls", "anonymous"]) $(id).onchange = act(async e => {
-  const v = e.target.value; e.target.blur();
-  if (id === "web" && v === "network" && !await confirm_("Open the chat to your network? Windows may ask to let the app through the firewall. Use long passwords.", "Open")) return;
-  await post("/api/settings", { [id]: id === "context" || id === "web_port" ? Number(v) : v });
+function tab(name) {
+  if (![...$("tabs").children].some(b => b.dataset.tab === name)) name = "general";
+  for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === name);
+  for (const s of document.querySelectorAll("#setup section")) s.hidden = s.dataset.page !== name;
+  store.set("tab", name);
+}
+for (const b of $("tabs").children) b.onclick = () => tab(b.dataset.tab);
+for (const id of PLAIN) $(id).onchange = act(async () => {
+  const e = $(id), v = e.value;
+  e.blur();
+  try {
+    if (id === "web" && v === "network" && !await confirm_("Open the chat to your network? Windows may ask to let the app through the firewall. Use long passwords.", "Open")) return;
+    await post("/api/settings", { [id]: NUMBERS.includes(id) ? Number(v) : v });
+  } finally { e.dataset.last = "?"; }          // show what is stored now
 });
+$("tls_pfx_password").onchange = act(async () => { const v = $("tls_pfx_password").value; $("tls_pfx_password").value = ""; if (v) await post("/api/settings", { tls_pfx_password: v }); });
+const browse = (id, kind, then) => async () => {
+  try { const j = await post("/api/browse", { kind }); if (j.path) { $(id).value = j.path; if (then) $(id).onchange(); } } catch (e) { tell(e.message); }
+};
+$("modelBrowse").onclick = browse("model", "model");
+$("mmprojBrowse").onclick = browse("mmproj", "model");
+$("pfxBrowse").onclick = browse("tls_pfx", "certificate", true);
+// paths pasted from Explorer come in quotes
+const modelFields = () => ({ model: $("model").value.trim().replace(/^"|"$/g, ""), mmproj: $("mmproj").value.trim().replace(/^"|"$/g, "") });
+$("modelTest").onclick = act(async () => {
+  if ($("modelTest").dataset.running) return post("/api/model/stop");
+  await post("/api/model/test", modelFields());
+});
+$("modelUse").onclick = act(async () => {
+  await post("/api/settings", modelFields());
+  $("model").dataset.last = $("mmproj").dataset.last = "?";
+  await tell("The model is chosen. It loads with the next message.");
+});
+$("userForm").onsubmit = act(async e => {
+  e.preventDefault();
+  if ($("upass").value !== $("upass2").value) throw new Error("The two passwords differ.");
+  await post("/api/user", { action: "add", name: $("uname").value.trim(), md5: md5($("upass").value) });
+  $("uname").value = $("upass").value = $("upass2").value = "";
+});
+$("theme").onclick = () => setTheme(theme() === "light" ? "dark" : "light");
+$("themeSel").onchange = () => setTheme($("themeSel").value);
 $("login").onclick = act(async () => {
   if (me && me.kind === "user") { await post("/api/logout"); reset(); } else showLogin();
 });
@@ -840,6 +1019,7 @@ $("loginForm").onsubmit = async e => {
 addEventListener("pagehide", () => { if (anon) fetch("/api/bye", { method: "POST", headers: headers(), body: "{}", keepalive: true }); });
 addEventListener("pageshow", e => { if (e.persisted) { reset(); poll(); } });
 addEventListener("resize", shade);
+setTheme(theme());
 if (narrow()) $("right").classList.add("closed");
 poll();
 </script>
