@@ -114,3 +114,4 @@ Dopplers-LLM-Play\
 * A model list at the top of the window switches models; anonymous visitors have their own model setting (default: the
   standard model). One engine: it reloads between the two, users before visitors.
 * Fixed: the chat no longer jumps back to an earlier picture; messages on screen are kept when it updates.
+* Fixed: stopping a Bakery job (or closing the app during it) no longer leaves Bakery in its processor-only safe mode.

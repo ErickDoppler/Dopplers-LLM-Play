@@ -46,6 +46,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 1;
     }
     std::string err;
+    images::forgetStoppedBakery();
     Chats::get().start();
     if (port) Settings::get().set("local_port", std::to_string(port));
     if (!WebServer::get().start(err)) {

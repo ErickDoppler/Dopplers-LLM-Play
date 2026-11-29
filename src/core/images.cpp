@@ -67,6 +67,16 @@ bool pictureTo(const std::string& source, int& sw, int& sh, const std::string& o
     return ok;
 }
 
+// Bakery marks a graphics job in crash_guard.txt; a mark left behind makes its next run use the processor only ("safe
+// mode") until a graphics job works again. A job this app ends itself (Stop, or the app is closed) is no crash, so its
+// mark is removed. A real crash of Bakery keeps it.
+std::string bakeryFlag() { return sys::join(sys::dataDir(), "bakery_job.txt"); }
+bool isBakery(const std::string& exe) { return !exe.empty() && exe == Settings::get().str("bakery_path"); }
+void removeBakeryMark(const std::string& exe) {
+    const std::string mark = exe.substr(0, exe.find_last_of("\\/")) + "\\crash_guard.txt";
+    if (sys::exists(mark) && sys::removeFile(mark)) sys::log("Bakery job stopped by this app: its crash mark was removed");
+}
+
 // Runs a program, hands its output over as it comes, watches its graphics use.
 bool runWatched(const std::string& exe, const std::string& args, const std::string& cwd, const std::atomic<bool>& cancel,
                 const std::function<void(const std::string&)>& output, GpuWatch& gpu, unsigned long& code) {
@@ -86,10 +96,12 @@ bool runWatched(const std::string& exe, const std::string& args, const std::stri
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
     AssignProcessToJobObject(job, pi.hProcess);
+    if (isBakery(exe)) sys::writeFile(bakeryFlag(), exe);       // stays when the app ends during the job
     gpu.start(pi.dwProcessId);
     ResumeThread(pi.hThread);
     char buf[8192];
     const double start = sys::now();
+    bool stopped = false;
     for (;;) {
         DWORD avail = 0, got = 0;
         if (PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) && avail &&
@@ -99,7 +111,11 @@ bool runWatched(const std::string& exe, const std::string& args, const std::stri
                 output(std::string(buf, got));
             break;
         }
-        if (cancel || sys::now() - start > 3 * 3600) { TerminateJobObject(job, 1); WaitForSingleObject(pi.hProcess, 5000); break; }
+        if (cancel || sys::now() - start > 3 * 3600) { TerminateJobObject(job, 1); WaitForSingleObject(pi.hProcess, 5000); stopped = true; break; }
+    }
+    if (isBakery(exe)) {
+        if (stopped) removeBakeryMark(exe);
+        sys::removeFile(bakeryFlag());
     }
     gpu.stop();
     GetExitCodeProcess(pi.hProcess, &code);
@@ -377,6 +393,13 @@ bool bakeryReady() {
 std::string toolLabel(const std::string& tool) {
     if (tool == "bakery") return "Bakery (Krea 2)";
     return "Built-in (" + sys::fileName(modelFile()) + ")";
+}
+
+void forgetStoppedBakery() {
+    std::string exe;
+    if (!sys::readFile(bakeryFlag(), exe)) return;
+    removeBakeryMark(sys::trim(exe));
+    sys::removeFile(bakeryFlag());
 }
 
 Result generate(const Request& r, const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress) {

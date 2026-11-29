@@ -30,6 +30,8 @@ struct Result {
 };
 
 bool internalReady(std::string* why = nullptr);
+// removes the crash mark of a Bakery job that was running when the app ended
+void forgetStoppedBakery();
 bool bakeryReady();
 std::string toolLabel(const std::string& tool);
 std::string modelFile();                 // the image model of the settings (full path)
