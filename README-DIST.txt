@@ -1,0 +1,23 @@
+Dopplers LLM Play
+=================
+
+1. Unpack this folder anywhere you can write to (not into Program Files) and keep it together.
+2. Run DopplersLLMPlay.exe. Windows may warn about an unknown publisher: the program is not signed.
+3. Settings opens by itself: download the engine and a model. NOTHING is downloaded until you press the button.
+   Engine 65 MB, Inkling-2-Mini model 17.6 GB, picture input 346 MB. Optional: CUDA libraries for NVIDIA cards,
+   the image engine and Stable Diffusion XL (about 7.4 GB).
+   You can also point Settings > Models to a .gguf model you already have.
+4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
+
+Needs
+- Windows 10 (version 1803 or newer) or 11, 64-bit.
+- 32 GB of memory for Inkling-2-Mini.
+- Microsoft Visual C++ runtime:  https://aka.ms/vs/17/release/vc_redist.x64.exe
+- Microsoft Edge WebView2 Runtime (present on most PCs).
+
+Web access is off. Switch it on in Settings > Web access and add users in Settings > Users.
+
+Folders:  DATA (settings, users, engines, logs)   MODEL (models, LoRAs)   OUTPUT (chats and files per user)
+
+Full description: https://github.com/ErickDoppler/Dopplers-LLM-Play
+License: free for personal use; enterprise use needs a paid license (see LICENSE.txt).

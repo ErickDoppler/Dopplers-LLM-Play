@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <script>try { if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
 <title>Dopplers LLM Play</title>
+<link rel="icon" type="image/png" href="/favicon.png">
 <style>
 :root{color-scheme:dark;--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#ffc53d;--code:#0e1014;--shade:#000a;--lw:260px;--rw:260px}
 :root[data-theme="light"]{color-scheme:light;--bg:#ffffff;--panel:#f4f5f8;--panel2:#e9ebf1;--line:#d3d7e0;--text:#1c1f26;--dim:#5d6578;--acc:#2f66e0;--ok:#1e8e5a;--bad:#c62828;--warn:#8a5a00;--code:#f0f2f6;--shade:#0006}
@@ -205,7 +206,9 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <div class="field"><label>Step limit</label><input id="agent_steps" type="number" min="1" max="200" title="Most tool steps in one answer"></div>
   <div class="field"><label>Command limit</label><input id="command_timeout" type="number" min="10" max="86400" title="Longest run time of one command, seconds"></div>
   <div class="field"><label>Web search</label><input id="search_url" title="Search address; the search words are added at the end"></div>
+  <div class="field"><label>Close button</label><select id="tray"><option value="on">Hide in the system tray (also when minimised)</option><option value="off">Exit the app</option></select></div>
   <div class="meta">"Chats at once" takes effect after a restart of the app.</div>
+  <div class="meta" id="version"></div>
  </section>
 
  <section data-page="models">
@@ -830,7 +833,7 @@ const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.
 const NUMBERS = ["image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
                "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "image_tool", "image_backend", "image_enhance",
-               "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker"];
+               "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
 function renderSetup() {
   const s = state.setup, w = state.web;
   if (!s) return;
@@ -857,6 +860,7 @@ function renderSetup() {
   $("dlCancel").hidden = !d.running;
 
   for (const id of PLAIN) show(id, s.settings[id]);
+  $("version").textContent = "Dopplers LLM Play " + s.version;
   show("model", s.settings.model || s.model); show("mmproj", s.settings.mmproj);
   const list = $("modelList");
   if (redraw(list, s.models)) for (const m of s.models) { const o = el("option"); o.value = m; list.append(o); }

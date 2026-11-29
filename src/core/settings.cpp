@@ -40,6 +40,8 @@ const Def kDefs[] = {
     {"anonymous_images", "1", "pictures one anonymous visit may make"},
     {"curtain_path", "", "d3c.exe of Doppler's 3D Curtain, empty = not used"},
     {"speaker", "Ryan", "voice for speech made by Bakery"},
+    {"tray", "on", "closing and minimising the window hide the app in the tray: on or off"},
+    {"tray_told", "no", "the app has explained once where it goes"},
 };
 std::string path() { return sys::join(sys::dataDir(), "settings.csv"); }
 }

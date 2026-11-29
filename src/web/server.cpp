@@ -2,6 +2,7 @@
 #include "web/auth.h"
 #include "web/tls.h"
 #include "ui/window.h"
+#include "version.h"
 #include "core/agent.h"
 #include "core/chats.h"
 #include "core/download.h"
@@ -210,6 +211,8 @@ Json setupJson() {
     iset["testRunning"] = it.running; iset["testOk"] = it.ok; iset["testStage"] = it.stage; iset["testResult"] = sys::toUtf8(it.result);
     setup["images"] = iset;
     for (const char* k : {"curtain_path", "speaker"}) setup["settings"][k] = st.str(k);
+    setup["settings"]["tray"] = st.str("tray");
+    setup["version"] = PLAY_VERSION;
     const media::Features f = media::features();
     Json md = Json::object();
     md["bakery"] = sys::toUtf8(f.bakeryNote); md["curtain"] = sys::toUtf8(f.curtainNote);
@@ -225,6 +228,11 @@ Json setupJson() {
 WebServer& WebServer::get() { static WebServer w; return w; }
 std::string WebServer::origin() const { return "http://127.0.0.1:" + std::to_string(desktop_.port); }
 std::string WebServer::url() const { return origin() + "/?key=" + key_; }
+std::string WebServer::webAddress() {
+    std::lock_guard<std::mutex> g(webMutex_);
+    if (!web_.running) return "";
+    return std::string(web_.tls ? "https" : "http") + "://localhost:" + std::to_string(web_.port) + "/";
+}
 
 Json WebServer::webInfo() {
     std::lock_guard<std::mutex> g(webMutex_);
@@ -345,6 +353,13 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     r.body.resize(want);
 
     // ---------------- open to everybody
+    if (r.method == "GET" && (r.path == "/favicon.png" || r.path == "/favicon.ico")) {
+        HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(102), (LPCWSTR)RT_RCDATA);
+        HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+        if (!mem) { reply(s, 404, "text/plain", "not found"); return; }
+        reply(s, 200, "image/png", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res)));
+        return;
+    }
     if (r.method == "GET" && r.path == "/") {
         HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), (LPCWSTR)RT_RCDATA);
         HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
@@ -614,6 +629,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("agent_steps", 1, 200, nullptr);
         number("command_timeout", 10, 86400, nullptr);
         number("anonymous_max_tokens", 256, 131072, nullptr);
+        oneOf("tray", {"on", "off"}, nullptr);
         oneOf("image_tool", {"ask", "internal", "bakery"}, nullptr);
         oneOf("image_backend", {"auto", "cuda", "vulkan", "cpu"}, nullptr);
         oneOf("image_enhance", {"on", "off"}, nullptr);

@@ -9,13 +9,19 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: early (milestone 4)
-Works now: download setup; chat with streaming answers, pictures and text files; chat management; web access with HTTPS
-and users; the assistant's file, command, web and download tools with permission questions; pictures (built in or
-through Bakery) with LoRAs; music, sounds, speech, video and 3D through Bakery and the 3D Curtain; downloadable
-artifacts; chat compression; a settings menu; day and night mode.
+## Status: first release (0.5.0)
+Chat, web access with users, the assistant's file, build and web tools with permission questions, pictures, sound,
+speech, video and 3D, tray icon. Tested on one PC with an NVIDIA card; **not yet tested on Intel or AMD graphics**.
+See [docs/SPEC.md](docs/SPEC.md).
 
-Not yet: system tray, new icons, a packaged release. See [docs/SPEC.md](docs/SPEC.md).
+## Install
+1. Download `DopplersLLMPlay-<version>-win64.zip` from the **Releases** page and unpack it anywhere you can write to.
+2. Run `DopplersLLMPlay.exe`. The program is not signed, so Windows may warn about an unknown publisher.
+3. Download the engine and a model in the Settings window that opens.
+
+**Tray.** Closing or minimising the window keeps the app in the system tray with nothing on the taskbar; click the icon
+to open it, right-click to exit (or change what the close button does in Settings > General). The icon shows a green dot
+while it works, amber when it waits for your answer and red when the model could not start. `--tray` starts it hidden.
 
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
@@ -159,7 +165,8 @@ Settings are in `DATA\settings.csv` (restart the app after editing it by hand), 
 1. Toolchain in `c:\workenv`: w64devkit, cmake, ninja.
 2. Unpack the NuGet package [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26)
    (a `.nupkg` is a zip file) into `third_party\webview2\`.
-3. Run `build.bat`; the app is in `dist\`. Copy nothing else: the app downloads its engine itself.
+3. Run `build.bat`; the app is in `dist\`. `package.bat` makes the release zip in `release\`. Icons are drawn by
+   `tools\makeicons.ps1`.
 4. Checks of the assistant's tools: `build.bat --target agent_test`, then `build\agent_test.exe <empty folder>`.
 
 ## License

@@ -396,6 +396,14 @@ void Chats::drop(const std::string& owner) {
 
 bool Chats::anyBusy() { std::lock_guard<std::mutex> g(m_); return !active_.empty() || !queue_.empty(); }
 
+void Chats::activity(int& running, bool& asking, unsigned long& finished) {
+    std::lock_guard<std::mutex> g(m_);
+    running = (int)(active_.size() + queue_.size());
+    asking = false;
+    for (auto& j : active_) asking |= j->asking;
+    finished = finished_;
+}
+
 Json Chats::tasks(const std::string& owner, bool full) {
     std::lock_guard<std::mutex> g(m_);
     Json out = Json::array();
@@ -457,6 +465,7 @@ void Chats::run(const JobPtr& job) {
     } else if (!job->again.isNull()) redoJob(job);
     else answerJob(job);
     std::lock_guard<std::mutex> g(m_);
+    if (job->trusted && !job->cancel) finished_++;
     active_.erase(std::remove(active_.begin(), active_.end(), job), active_.end());
     cv_.notify_all();
 }

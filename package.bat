@@ -1,0 +1,19 @@
+@echo off
+rem Builds the app and puts a clean copy (no models, engines, chats or settings) into release\ as a zip file.
+cd /d %~dp0
+call "%~dp0build.bat" || exit /b 1
+for /f "tokens=3" %%v in ('findstr /c:"#define PLAY_VERSION " src\version.h') do set VER=%%~v
+if "%VER%"=="" (echo cannot read the version from src\version.h & exit /b 1)
+set OUT=release\Dopplers-LLM-Play
+if exist release\Dopplers-LLM-Play rmdir /s /q release\Dopplers-LLM-Play
+mkdir %OUT%\DATA %OUT%\MODEL\SD %OUT%\MODEL\LORAs %OUT%\OUTPUT || exit /b 1
+copy /y build\DopplersLLMPlay.exe %OUT%\ >nul || exit /b 1
+copy /y build\PlayUsers.exe %OUT%\DATA\ >nul || exit /b 1
+copy /y third_party\webview2\build\native\x64\WebView2Loader.dll %OUT%\DATA\ >nul || exit /b 1
+copy /y README-DIST.txt %OUT%\README.txt >nul || exit /b 1
+copy /y LICENSE %OUT%\LICENSE.txt >nul || exit /b 1
+copy /y third_party\webview2\LICENSE.txt %OUT%\LICENSE-WebView2.txt >nul || exit /b 1
+set ZIP=release\DopplersLLMPlay-%VER%-win64.zip
+if exist %ZIP% del /q %ZIP%
+%SystemRoot%\System32\tar.exe -a -c -f %ZIP% -C release Dopplers-LLM-Play || exit /b 1
+echo packaged %ZIP%

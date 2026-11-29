@@ -42,6 +42,8 @@ public:
     bool setProject(const std::string& owner, const std::string& id, const std::string& folder, std::string& err);
     void stop(const std::string& owner, const std::string& id);
     bool anyBusy();
+    // for the tray: how much is going on, whether something waits for an answer, and the owner's finished answers
+    void activity(int& running, bool& asking, unsigned long& finished);
     bool rename(const std::string& owner, const std::string& id, const std::string& title, std::string& err);
     bool move(const std::string& owner, const std::string& id, const std::string& group, std::string& err);
     // copy of a chat, up to and including message `upto` (-1: all of it)
@@ -96,5 +98,6 @@ private:
     std::vector<JobPtr> active_;
     std::thread dispatcher_;
     int parallel_ = 2, asks_ = 0;
+    unsigned long finished_ = 0;
     bool quit_ = false;
 };

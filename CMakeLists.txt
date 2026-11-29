@@ -9,7 +9,8 @@ endif()
 # third_party/webview2 holds the Microsoft.Web.WebView2 NuGet package (header and loader DLL).
 file(GLOB_RECURSE PLAY_SRC CONFIGURE_DEPENDS src/*.cpp)
 add_executable(DopplersLLMPlay WIN32 ${PLAY_SRC} src/app.rc)
-set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html)
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/version.h
+             ${CMAKE_SOURCE_DIR}/src/icons/app.ico ${CMAKE_SOURCE_DIR}/src/icons/favicon.png)
 target_include_directories(DopplersLLMPlay PRIVATE src)
 target_include_directories(DopplersLLMPlay SYSTEM PRIVATE third_party/webview2/build/native/include)
 target_compile_definitions(DopplersLLMPlay PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -18,7 +19,7 @@ target_link_options(DopplersLLMPlay PRIVATE -municode -static)
 target_link_libraries(DopplersLLMPlay PRIVATE ws2_32 winhttp bcrypt secur32 crypt32 ole32 shell32 user32 gdi32 uuid dwmapi dxgi pdh windowscodecs advapi32)
 
 # the user tool that ships in DATA
-add_executable(PlayUsers tools/playusers.cpp src/core/users.cpp src/util/sys.cpp)
+add_executable(PlayUsers tools/playusers.cpp tools/playusers.rc src/core/users.cpp src/util/sys.cpp)
 target_include_directories(PlayUsers PRIVATE src)
 target_compile_definitions(PlayUsers PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(PlayUsers PRIVATE -Wall -Wextra)

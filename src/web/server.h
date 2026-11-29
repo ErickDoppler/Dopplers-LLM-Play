@@ -21,6 +21,7 @@ public:
     void restartWeb();                     // after a settings change
     std::string url() const;               // desktop address including the key
     std::string origin() const;            // http://127.0.0.1:<port>
+    std::string webAddress();              // of the web access on this PC, "" when off
 private:
     struct Listener {
         unsigned long long socket = 0;

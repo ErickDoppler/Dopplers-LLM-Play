@@ -1,4 +1,35 @@
 #include <winuser.h>
-1 ICON "app.ico"
+#include <winver.h>
+#include "version.h"
+1 ICON "icons/app.ico"
+2 ICON "icons/tray_busy.ico"
+3 ICON "icons/tray_ask.ico"
+4 ICON "icons/tray_error.ico"
 1 RT_MANIFEST "app.manifest"
 101 RCDATA "web/index.html"
+102 RCDATA "icons/favicon.png"
+
+1 VERSIONINFO
+FILEVERSION PLAY_VERSION_NUMBERS
+PRODUCTVERSION PLAY_VERSION_NUMBERS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Erick Doppler"
+      VALUE "FileDescription", "Dopplers LLM Play"
+      VALUE "FileVersion", PLAY_VERSION
+      VALUE "ProductName", "Dopplers LLM Play"
+      VALUE "ProductVersion", PLAY_VERSION
+      VALUE "LegalCopyright", "Copyright (c) 2026 Erick Doppler. Free for personal use; see LICENSE."
+      VALUE "OriginalFilename", "DopplersLLMPlay.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

@@ -1,11 +1,25 @@
 #include "ui/window.h"
 #include "util/sys.h"
 #include <shellapi.h>
+#include <windowsx.h>
 #include <objbase.h>
 #include <shlobj.h>
 #include <dwmapi.h>
 #include <thread>
 #include "WebView2.h"
+
+#ifndef NIN_SELECT
+#define NIN_SELECT (WM_USER + 0)
+#endif
+#ifndef NIN_KEYSELECT
+#define NIN_KEYSELECT (NIN_SELECT | 0x1)
+#endif
+#ifndef NIN_BALLOONUSERCLICK
+#define NIN_BALLOONUSERCLICK (WM_USER + 5)
+#endif
+#ifndef NIF_SHOWTIP
+#define NIF_SHOWTIP 0x00000080
+#endif
 
 namespace {
 // interface ids from WebView2.h (MinGW has no __uuidof for them)
@@ -14,10 +28,18 @@ const IID kCtlDone = {0x6c4819f3, 0xc9b7, 0x4260, {0x81, 0x27, 0xc9, 0xf5, 0xbd,
 const IID kNavStart = {0x9adbe429, 0xf36d, 0x432b, {0x9d, 0xdc, 0xf8, 0x88, 0x1f, 0xbd, 0x76, 0xe3}};
 const IID kNewWin = {0xd4c185fe, 0xc81c, 0x4989, {0x97, 0xaf, 0x2d, 0x3f, 0xa7, 0xab, 0x56, 0x51}};
 
+const UINT WM_TRAY = WM_APP + 1;
+enum Command { kOpen = 100, kWeb, kModel, kFolder, kToTray, kExit };
+
 HWND g_wnd = nullptr;
 ICoreWebView2Controller* g_ctl = nullptr;
 ICoreWebView2* g_view = nullptr;
 std::wstring g_url, g_origin;
+WindowHooks g_hooks;
+AppStatus g_status;
+UINT g_showMessage = 0, g_taskbarMessage = 0;
+int g_trayIcon = 0;                       // resource number shown now, 0 = no tray icon
+bool g_maximised = false;
 
 template <class I> class Handler : public I {
 public:
@@ -63,15 +85,103 @@ struct NewWindow : Handler<ICoreWebView2NewWindowRequestedEventHandler> {
 
 void fit() { if (g_ctl) { RECT r; GetClientRect(g_wnd, &r); g_ctl->put_Bounds(r); } }
 
+// ---------------------------------------------------------------- tray
+NOTIFYICONDATAW trayData() {
+    NOTIFYICONDATAW n = {};
+    n.cbSize = sizeof n; n.hWnd = g_wnd; n.uID = 1;
+    return n;
+}
+void copyTo(wchar_t* to, size_t room, const std::wstring& text) {
+    wcsncpy(to, text.c_str(), room - 1); to[room - 1] = 0;
+}
+void trayUpdate(bool add) {
+    const int icon = g_status.asking ? 3 : g_status.running ? 2 : g_status.failed ? 4 : 1;
+    std::wstring tip = L"Dopplers LLM Play";
+    if (g_status.asking) tip += L"\nWaiting for your answer";
+    else if (g_status.running) tip += L"\nWorking: " + std::to_wstring(g_status.running);
+    else if (g_status.failed) tip += L"\nThe model could not start";
+    else if (g_status.loaded) tip += L"\n" + sys::widen(g_status.model);
+    else tip += L"\nModel not loaded";
+    static std::wstring shown;
+    if (!add && icon == g_trayIcon && tip == shown) return;
+    NOTIFYICONDATAW n = trayData();
+    n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    n.uCallbackMessage = WM_TRAY;
+    n.hIcon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(icon), IMAGE_ICON,
+                                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+    copyTo(n.szTip, sizeof n.szTip / sizeof n.szTip[0], tip);
+    if (add) {
+        if (Shell_NotifyIconW(NIM_ADD, &n)) { n.uVersion = NOTIFYICON_VERSION_4; Shell_NotifyIconW(NIM_SETVERSION, &n); }
+        else { g_trayIcon = 0; return; }
+    } else if (!Shell_NotifyIconW(NIM_MODIFY, &n)) { g_trayIcon = 0; return; }
+    g_trayIcon = icon; shown = tip;
+}
+void notice(const std::wstring& title, const std::wstring& text) {
+    NOTIFYICONDATAW n = trayData();
+    n.uFlags = NIF_INFO | NIF_SHOWTIP;
+    n.dwInfoFlags = NIIF_USER;
+    copyTo(n.szInfoTitle, sizeof n.szInfoTitle / sizeof n.szInfoTitle[0], title);
+    copyTo(n.szInfo, sizeof n.szInfo / sizeof n.szInfo[0], text);
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
+void showWindow() {
+    ShowWindow(g_wnd, g_maximised ? SW_SHOWMAXIMIZED : SW_SHOW);
+    if (IsIconic(g_wnd)) ShowWindow(g_wnd, SW_RESTORE);
+    SetForegroundWindow(g_wnd);
+    if (g_ctl) { g_ctl->put_IsVisible(TRUE); fit(); g_ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }
+}
+// no taskbar button while hidden: only the tray icon stays
+void hideToTray() {
+    if (!g_trayIcon) trayUpdate(true);
+    if (!g_trayIcon) { ShowWindow(g_wnd, SW_MINIMIZE); return; }     // without a tray the window must stay reachable
+    ShowWindow(g_wnd, SW_HIDE);
+    if (g_ctl) g_ctl->put_IsVisible(FALSE);
+    if (g_hooks.firstHide && g_hooks.firstHide())
+        notice(L"Still running", L"Dopplers LLM Play stays here in the tray. Click the icon to open it; right-click to exit.");
+}
+void quit() {
+    if (g_status.running > 0) {
+        showWindow();
+        if (MessageBoxW(g_wnd, L"Something is still being made. Stop it and exit?", L"Dopplers LLM Play", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+    }
+    DestroyWindow(g_wnd);
+}
+void trayMenu(int x, int y) {
+    HMENU m = CreatePopupMenu();
+    AppendMenuW(m, MF_STRING, kOpen, L"Open");
+    if (!g_status.webUrl.empty()) AppendMenuW(m, MF_STRING, kWeb, L"Open the web chat");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, kModel, g_status.loaded ? L"Unload the model" : L"Load the model");
+    AppendMenuW(m, MF_STRING, kFolder, L"Open the output folder");
+    AppendMenuW(m, MF_STRING | (g_hooks.trayOnClose() ? MF_CHECKED : 0), kToTray, L"Close and minimise to the tray");
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING, kExit, L"Exit");
+    SetMenuDefaultItem(m, kOpen, FALSE);
+    SetForegroundWindow(g_wnd);                              // so that the menu closes when clicked elsewhere
+    TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, x, y, 0, g_wnd, nullptr);
+    PostMessageW(g_wnd, WM_NULL, 0, 0);
+    DestroyMenu(m);
+}
+// once a second: icon and notices
+void tick() {
+    const AppStatus before = g_status;
+    g_status = g_hooks.status();
+    trayUpdate(g_trayIcon == 0);
+    const bool away = !IsWindowVisible(g_wnd) || IsIconic(g_wnd) || GetForegroundWindow() != g_wnd;
+    if (!away) return;
+    if (g_status.asking && !before.asking) notice(L"Your answer is needed", L"The assistant waits for a permission or a choice.");
+    else if (g_status.finished > before.finished && !IsWindowVisible(g_wnd)) notice(L"Done", L"The answer is ready.");
+}
+
 // without the WebView2 runtime the chat still works in the default browser
 void noWebView(const std::wstring& why) {
     const std::wstring text = L"The Microsoft Edge WebView2 Runtime could not start (" + why +
-        L").\n\nYes: open the chat in your web browser (keep this window open).\nNo: open Microsoft's download page for the runtime.";
+        L").\n\nYes: open the chat in your web browser (the app keeps running; exit it from the tray).\nNo: open Microsoft's download page for the runtime.";
     const int r = MessageBoxW(g_wnd, text.c_str(), L"Dopplers LLM Play", MB_YESNOCANCEL | MB_ICONWARNING);
-    if (r == IDYES) ShellExecuteW(g_wnd, L"open", g_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (r == IDYES) { ShellExecuteW(g_wnd, L"open", g_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL); hideToTray(); }
     if (r == IDNO) ShellExecuteW(g_wnd, L"open", L"https://developer.microsoft.com/microsoft-edge/webview2/", nullptr, nullptr, SW_SHOWNORMAL);
     if (r == IDCANCEL) DestroyWindow(g_wnd);
-    else SetWindowTextW(g_wnd, L"Dopplers LLM Play - running (close this window to stop)");
 }
 
 struct ControllerDone : Handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> {
@@ -87,7 +197,8 @@ struct ControllerDone : Handler<ICoreWebView2CreateCoreWebView2ControllerComplet
         if (SUCCEEDED(g_view->get_Settings(&s)) && s) { s->put_IsStatusBarEnabled(FALSE); s->put_AreDevToolsEnabled(FALSE); s->Release(); }
         fit();
         g_view->Navigate(g_url.c_str());
-        c->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        c->put_IsVisible(IsWindowVisible(g_wnd));
+        if (IsWindowVisible(g_wnd)) c->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
         return S_OK;
     }
 };
@@ -103,24 +214,66 @@ struct EnvironmentDone : Handler<ICoreWebView2CreateCoreWebView2EnvironmentCompl
 };
 
 LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (g_showMessage && m == g_showMessage) { showWindow(); return 0; }
+    if (g_taskbarMessage && m == g_taskbarMessage) { g_trayIcon = 0; trayUpdate(true); return 0; }   // Explorer restarted
     switch (m) {
-    case WM_SIZE: if (g_ctl) g_ctl->put_IsVisible(w != SIZE_MINIMIZED); fit(); return 0;
+    case WM_SIZE:
+        if (w == SIZE_MAXIMIZED) g_maximised = true;
+        else if (w == SIZE_RESTORED) g_maximised = false;
+        if (w == SIZE_MINIMIZED && g_hooks.trayOnClose()) { hideToTray(); return 0; }
+        if (g_ctl) g_ctl->put_IsVisible(w != SIZE_MINIMIZED);
+        fit(); return 0;
     case WM_MOVE: if (g_ctl) g_ctl->NotifyParentWindowPositionChanged(); return 0;
     case WM_SETFOCUS: if (g_ctl) g_ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return 0;
     case WM_GETMINMAXINFO: ((MINMAXINFO*)l)->ptMinTrackSize = {420, 480}; return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_CLOSE: if (g_hooks.trayOnClose()) hideToTray(); else quit(); return 0;
+    case WM_TIMER: tick(); return 0;
+    case WM_TRAY:
+        switch (LOWORD(l)) {
+        case NIN_SELECT: case NIN_KEYSELECT: case NIN_BALLOONUSERCLICK: showWindow(); break;
+        case WM_CONTEXTMENU: trayMenu(GET_X_LPARAM(w), GET_Y_LPARAM(w)); break;
+        }
+        return 0;
+    case WM_COMMAND:
+        switch (LOWORD(w)) {
+        case kOpen: showWindow(); break;
+        case kWeb: if (!g_status.webUrl.empty()) openOutside(sys::widen(g_status.webUrl).c_str()); break;
+        case kModel: g_hooks.model(!g_status.loaded); break;
+        case kFolder: ShellExecuteW(g_wnd, L"explore", sys::widen(g_hooks.outputFolder).c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
+        case kToTray: g_hooks.setTrayOnClose(!g_hooks.trayOnClose()); break;
+        case kExit: quit(); break;
+        }
+        return 0;
+    case WM_ENDSESSION: if (w) DestroyWindow(h); return 0;              // Windows is shutting down
+    case WM_DESTROY: {
+        KillTimer(h, 1);
+        NOTIFYICONDATAW n = trayData();
+        Shell_NotifyIconW(NIM_DELETE, &n); g_trayIcon = 0;
+        PostQuitMessage(0); return 0;
+    }
     }
     return DefWindowProcW(h, m, w, l);
 }
 }  // namespace
 
-int runWindow(const std::string& url, const std::string& origin) {
-    g_url = sys::widen(url); g_origin = sys::widen(origin);
+void showRunningWindow() {
+    HWND w = FindWindowW(L"DopplersLLMPlay", nullptr);
+    if (!w) return;
+    DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
+    AllowSetForegroundWindow(pid);
+    PostMessageW(w, RegisterWindowMessageW(L"DopplersLLMPlay.Show"), 0, 0);
+}
+
+int runWindow(const std::string& url, const std::string& origin, const WindowHooks& hooks, bool startHidden) {
+    g_url = sys::widen(url); g_origin = sys::widen(origin); g_hooks = hooks;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HINSTANCE inst = GetModuleHandleW(nullptr);
+    g_showMessage = RegisterWindowMessageW(L"DopplersLLMPlay.Show");
+    g_taskbarMessage = RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSEXW wc = {sizeof wc};
     wc.lpfnWndProc = proc; wc.hInstance = inst; wc.lpszClassName = L"DopplersLLMPlay";
-    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); wc.hIconSm = wc.hIcon;
+    wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+    wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     wc.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW);
     wc.hbrBackground = CreateSolidBrush(RGB(20, 22, 27));
     RegisterClassExW(&wc);
@@ -129,7 +282,10 @@ int runWindow(const std::string& url, const std::string& origin) {
     g_wnd = CreateWindowExW(0, wc.lpszClassName, L"Dopplers LLM Play", WS_OVERLAPPEDWINDOW,
                             area.left + (area.right - area.left - w) / 2, area.top + (area.bottom - area.top - hgt) / 2, w, hgt,
                             nullptr, nullptr, inst, nullptr);
-    ShowWindow(g_wnd, SW_SHOW);
+    g_status = g_hooks.status();
+    trayUpdate(true);
+    if (!startHidden || !g_trayIcon) ShowWindow(g_wnd, startHidden ? SW_SHOWMINNOACTIVE : SW_SHOW);
+    SetTimer(g_wnd, 1, 1000, nullptr);
 
     using CreateEnv = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*,
                                                ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);

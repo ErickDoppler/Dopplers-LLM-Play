@@ -100,3 +100,5 @@ Dopplers-LLM-Play\
   visitors one picture per visit (setting). Not verified on an Intel laptop.
 * Milestone 4 done (2026-11-30): music, sound effects, speech and video through Bakery's command line; 3D from pictures
   and 3D file work through d3c. Neither program needed changes. Left: milestone 5 (tray, icons, release).
+* Milestone 5 done (2026-11-30): tray behaviour, own icons, version information, package script, release 0.5.0.
+  Open: testing on an Intel / AMD laptop; code signing.

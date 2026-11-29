@@ -10,15 +10,17 @@
 #include "web/server.h"
 #include <shellapi.h>
 #include <cstdio>
+#include <thread>
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-    bool serve = false;
+    bool serve = false, hidden = false;
     int port = 0;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; i < argc; i++) {
         const std::string a = sys::narrow(argv[i]);
         if (a == "--serve") serve = true;
+        else if (a == "--tray") hidden = true;          // start in the tray, without a window
         else if (a == "--port" && i + 1 < argc) port = atoi(sys::narrow(argv[++i]).c_str());
     }
     LocalFree(argv);
@@ -30,8 +32,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     for (unsigned char c : folder) h = (h ^ c) * 1099511628211ull;
     HANDLE once = CreateMutexW(nullptr, TRUE, (L"Local\\DopplersLLMPlay-" + std::to_wstring(h)).c_str());
     if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
-        HWND w = FindWindowW(L"DopplersLLMPlay", nullptr);
-        if (w) { ShowWindow(w, SW_RESTORE); SetForegroundWindow(w); }
+        // the running copy comes up, even from the tray
+        if (FindWindowW(L"DopplersLLMPlay", nullptr)) { if (!hidden) showRunningWindow(); }
         else if (!serve) MessageBoxW(nullptr, L"Dopplers LLM Play is already running.", L"Dopplers LLM Play", MB_ICONINFORMATION);
         return 1;
     }
@@ -59,7 +61,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         DWORD n;
         if (out && out != INVALID_HANDLE_VALUE) WriteFile(out, url.data(), (DWORD)url.size(), &n, nullptr);
         Sleep(INFINITE);
-    } else rc = runWindow(WebServer::get().url(), WebServer::get().origin());
+    } else {
+        Settings& st = Settings::get();
+        WindowHooks hooks;
+        hooks.status = [&st] {
+            AppStatus s;
+            Chats::get().activity(s.running, s.asking, s.finished);
+            const EngineInfo e = Engine::get().info();
+            s.loaded = e.phase == "ready" || e.phase == "starting";
+            s.failed = e.phase == "failed";
+            s.model = sys::fileName(e.model);
+            s.webUrl = WebServer::get().webAddress();
+            return s;
+        };
+        // loading and unloading may take a while: the window must stay responsive
+        hooks.model = [](bool load) { std::thread([load] { if (load) Engine::get().start(); else Engine::get().stop(); }).detach(); };
+        hooks.trayOnClose = [&st] { return st.str("tray") != "off"; };
+        hooks.setTrayOnClose = [&st](bool on) { st.set("tray", on ? "on" : "off"); };
+        hooks.firstHide = [&st] { if (st.str("tray_told") == "yes") return false; st.set("tray_told", "yes"); return true; };
+        hooks.outputFolder = sys::outputDir();
+        rc = runWindow(WebServer::get().url(), WebServer::get().origin(), hooks, hidden);
+    }
 
     WebServer::get().stop();
     Chats::get().shutdown();
