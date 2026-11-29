@@ -51,6 +51,9 @@ public:
     bool waitReady(const std::atomic<bool>& cancel, std::string& err);   // starts the engine when needed
     EngineInfo info();
     // maxTokens: limit of the answer, 0 = none
+    // gives the memory of the language model to someone else for a while: unloads it, answers wait
+    struct Loan { Engine* engine = nullptr; ~Loan(); };
+    bool lend(Loan& loan, const std::atomic<bool>& cancel);
     Reply chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                const std::function<void(const Delta&)>& onDelta);
 private:
@@ -58,6 +61,11 @@ private:
     std::string expertPlacement(const std::string& model, const Device& d, int context);
     void loader(std::string model);
     void startModel(const std::string& model);
+    Reply chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+                  const std::function<void(const Delta&)>& onDelta);
+    std::mutex lendMutex_;
+    std::atomic<bool> lent_{false};
+    std::atomic<int> answering_{0};
     void halt();
     void runTest(const std::string& model, const std::string& vision);
     std::thread testThread_;

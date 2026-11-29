@@ -15,7 +15,7 @@ target_include_directories(DopplersLLMPlay SYSTEM PRIVATE third_party/webview2/b
 target_compile_definitions(DopplersLLMPlay PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(DopplersLLMPlay PRIVATE -Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers)
 target_link_options(DopplersLLMPlay PRIVATE -municode -static)
-target_link_libraries(DopplersLLMPlay PRIVATE ws2_32 winhttp bcrypt secur32 crypt32 ole32 shell32 user32 gdi32 uuid dwmapi)
+target_link_libraries(DopplersLLMPlay PRIVATE ws2_32 winhttp bcrypt secur32 crypt32 ole32 shell32 user32 gdi32 uuid dwmapi dxgi pdh windowscodecs advapi32)
 
 # the user tool that ships in DATA
 add_executable(PlayUsers tools/playusers.cpp src/core/users.cpp src/util/sys.cpp)
@@ -26,9 +26,10 @@ target_link_options(PlayUsers PRIVATE -municode -static)
 target_link_libraries(PlayUsers PRIVATE ws2_32 bcrypt shell32)
 
 # checks of the agent's tools: cmake --build build --target agent_test
-add_executable(agent_test EXCLUDE_FROM_ALL tests/agent_test.cpp src/core/agent.cpp src/core/webget.cpp src/core/settings.cpp src/util/sys.cpp)
+add_executable(agent_test EXCLUDE_FROM_ALL tests/agent_test.cpp src/core/agent.cpp src/core/webget.cpp src/core/settings.cpp src/core/images.cpp
+               src/core/engine.cpp src/core/gguf.cpp src/core/gpumon.cpp src/core/loras.cpp src/util/sys.cpp)
 target_include_directories(agent_test PRIVATE src)
 target_compile_definitions(agent_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(agent_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(agent_test PRIVATE -municode -static)
-target_link_libraries(agent_test PRIVATE ws2_32 winhttp bcrypt ole32 shell32)
+target_link_libraries(agent_test PRIVATE ws2_32 winhttp bcrypt ole32 shell32 uuid dxgi pdh windowscodecs advapi32)

@@ -9,12 +9,14 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "core/images.h"
 #include "util/json.h"
 
 struct Ask {
     std::string title, detail, warning;
     std::string inputLabel, input;                               // a path or folder the user may type ("" label: no field)
     std::vector<std::pair<std::string, std::string>> buttons;    // id, label; "deny" is always understood
+    bool open = false;                   // the chat owner may answer from the web too (a choice, not a permission)
 };
 struct Answer { std::string choice = "deny", value; };
 
@@ -28,6 +30,12 @@ struct AgentContext {
     std::function<void(const std::string&)> progress;
     std::function<void(const std::string&)> artifact;            // path relative to the owner's folder
     size_t outputLimit = 16000;          // longest tool result given to the model, bytes
+    // pictures
+    std::string* imageTool = nullptr;    // the generator chosen for this chat
+    std::string userText;                // the message the answer belongs to
+    std::string lastPicture;             // full path of the newest picture of the chat, "" when none
+    std::function<bool(std::string&)> imageAllowed;
+    std::function<void()> imageCounted;
 };
 
 struct ToolResult {
@@ -35,12 +43,15 @@ struct ToolResult {
     std::string title;                   // one line shown in the chat
     std::string shown;                   // details shown in the chat
     bool ok = true;
+    Json image;                          // set when a picture was made: how, so that it can be made again
 };
 
 namespace agent {
 Json toolList(bool trusted);                                     // the "tools" value of a chat request
 std::string systemPrompt(bool trusted, const std::string& project);
 ToolResult run(AgentContext& c, const std::string& name, const std::string& arguments);
+// makes a picture as described (used by the model's tool and by "make it again")
+ToolResult picture(AgentContext& c, images::Request request, const std::string& asked);
 // "" when the folder may be a project folder, else why not; full receives the cleaned path
 std::string checkProject(const std::string& path, std::string& full);
 Json allowedToolsJson();                                          // [{name,path}]

@@ -34,8 +34,11 @@ public:
     bool send(const std::string& owner, const std::string& id, const std::string& text,
               const std::vector<std::string>& files, const std::string& reasoning, bool trusted, std::string& err);
     bool compress(const std::string& owner, const std::string& id, std::string& err);
+    // makes the picture of one step again with another generator or model
+    bool redo(const std::string& owner, const std::string& id, int message, int part, const std::string& tool, const std::string& model,
+              bool trusted, std::string& err);
     // the user's reply to a permission question
-    bool answer(const std::string& owner, const std::string& id, int askId, const std::string& choice, const std::string& value);
+    bool answer(const std::string& owner, const std::string& id, int askId, const std::string& choice, const std::string& value, bool desktop);
     bool setProject(const std::string& owner, const std::string& id, const std::string& folder, std::string& err);
     void stop(const std::string& owner, const std::string& id);
     bool anyBusy();
@@ -54,6 +57,8 @@ private:
     struct Job {
         std::string user, chat, title, phase = "waiting", reasoning;
         bool trusted = false, compressOnly = false;
+        Json again;                                  // "make it again": the stored picture settings
+        std::string againTool, againModel;
         std::atomic<bool> cancel{false};
         Json parts = Json::array(), files = Json::array();
         std::string thought;
@@ -77,6 +82,8 @@ private:
     void dispatch();
     void run(const JobPtr& job);
     void answerJob(const JobPtr& job);
+    void redoJob(const JobPtr& job);
+    void imageContext(const JobPtr& job, const Json& doc, AgentContext& ctx, std::string& imageTool);
     bool summarise(const JobPtr& job, bool keepLast, std::string& err);
     Answer ask(const JobPtr& job, const Ask& a);
     Json engineMessages(const std::string& owner, const Json& doc);

@@ -217,7 +217,7 @@ std::string toUtf8(const std::string& s) {
 bool unzip(const std::string& zip, const std::string& dest, std::string& err) {
     makeDirs(dest);
     wchar_t sysdir[MAX_PATH]; GetSystemDirectoryW(sysdir, MAX_PATH);
-    const std::string tar = narrow(sysdir) + "\tar.exe";     // ships with Windows 10 1803+
+    const std::string tar = narrow(sysdir) + "\\tar.exe";     // ships with Windows 10 1803+
     std::string out; unsigned long code = 1;
     if (!runCapture(tar, "-xf \"" + zip + "\" -C \"" + dest + "\"", "", out, code, 600000)) {
         err = "cannot run tar.exe (needs Windows 10 version 1803 or newer)"; return false;

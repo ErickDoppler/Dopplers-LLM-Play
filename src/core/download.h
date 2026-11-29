@@ -11,14 +11,15 @@ struct PackFile {
     std::string url, name;              // name: file name on disk
     unsigned long long size = 0;
     std::string sha256;                 // lower-case hex, checked after download
+    std::string into = "runtime";       // zip packs: folder under DATA the files go to
 };
 
 struct Pack {
     std::string id, label, note;
     bool required = false;              // needed for a first chat
-    bool zip = false;                   // unpacked into DATA\runtime, otherwise stored in MODEL
+    bool zip = false;                   // unpacked under DATA, otherwise stored in MODEL
     std::vector<PackFile> files;
-    std::vector<std::string> proof;     // files in DATA\runtime that show an unpacked pack is installed
+    std::vector<std::string> proof;     // files under DATA that show an unpacked pack is installed
     unsigned long long bytes() const;
 };
 

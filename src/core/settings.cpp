@@ -26,6 +26,18 @@ const Def kDefs[] = {
     {"agent_steps", "30", "most tool steps in one answer"},
     {"command_timeout", "600", "longest run time of one command, seconds"},
     {"search_url", "https://html.duckduckgo.com/html/?q=", "web search address, the search words are added at the end"},
+    {"image_tool", "ask", "picture generator when Bakery is set up too: ask, internal or bakery"},
+    {"image_backend", "auto", "built-in generator: auto, cuda, vulkan or cpu"},
+    {"image_model", "", "image model file (empty = MODEL\\SD\\sd_xl_base_1.0.safetensors)"},
+    {"image_vae", "", "VAE file (empty = MODEL\\SD\\sdxl_vae.safetensors when it is there)"},
+    {"image_steps", "28", "steps of the built-in generator"},
+    {"image_cfg", "6", "guidance of the built-in generator"},
+    {"image_sampler", "dpm++2m", "sampling method"},
+    {"image_scheduler", "karras", "noise schedule"},
+    {"image_negative", "blurry, low quality, jpeg artifacts, deformed, distorted anatomy, extra limbs, extra fingers, messy, cluttered, abstract noise, watermark, signature, text", "what pictures should not contain"},
+    {"image_enhance", "on", "let the chat model improve picture descriptions: on or off"},
+    {"bakery_path", "", "DopplersBakery.exe, empty = not used"},
+    {"anonymous_images", "1", "pictures one anonymous visit may make"},
 };
 std::string path() { return sys::join(sys::dataDir(), "settings.csv"); }
 }

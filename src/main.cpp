@@ -2,6 +2,7 @@
 #include "core/chats.h"
 #include "core/download.h"
 #include "core/engine.h"
+#include "core/images.h"
 #include "core/settings.h"
 #include "ui/window.h"
 #include "util/sys.h"
@@ -36,7 +37,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
-    for (const std::string& d : {sys::dataDir(), sys::modelDir(), sys::outputDir()}) sys::makeDirs(d);
+    for (const std::string& d : {sys::dataDir(), sys::modelDir(), sys::outputDir(), sys::modelDir() + "\\SD", sys::modelDir() + "\\LORAs"}) sys::makeDirs(d);
     if (!sys::isDir(sys::dataDir())) {
         MessageBoxW(nullptr, L"The app folder is not writable. Move Dopplers LLM Play to a folder you can write to.", L"Dopplers LLM Play", MB_ICONERROR);
         return 1;
@@ -62,6 +63,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     WebServer::get().stop();
     Chats::get().shutdown();
     Downloader::get().cancel();
+    images::stopTest();
     Engine::get().stop();
     return rc;
 }

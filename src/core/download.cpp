@@ -35,7 +35,7 @@ std::vector<Pack> catalog() {
                     "8d0c4c09d1cca80013fa850309579181b85df4d43909c933170fdebe36fab6f2"},
                    {gh + "llama-" LLAMA_TAG "-bin-win-vulkan-x64.zip", "engine-vulkan.zip", 39399634ull,
                     "d8d16d9d2ab25972aaf0f5d71303b85e834ed3f5065c0bf62a9f546ff3102285"}};
-        p.proof = {"llama-server.exe", "ggml-vulkan.dll"};
+        p.proof = {"runtime\\llama-server.exe", "runtime\\ggml-vulkan.dll"};
         v.push_back(p);
     }
     const int cuda = cudaDriverMajor();
@@ -47,13 +47,13 @@ std::vector<Pack> catalog() {
                         "6d8437a558a667c05e7b7600f7f2fd894881d8356a9142fe8d6394e7d278f5c8"},
                        {gh + "cudart-llama-bin-win-cuda-13.5-x64.zip", "cudart.zip", 426314199ull,
                         "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"}};
-            p.proof = {"ggml-cuda.dll", "cudart64_13.dll", "cublas64_13.dll"};
+            p.proof = {"runtime\\ggml-cuda.dll", "runtime\\cudart64_13.dll", "runtime\\cublas64_13.dll"};
         } else {
             p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cuda-12.4-x64.zip", "cuda.zip", 371650092ull,
                         "beeafcea1121bfe5c63d5a682b68f64b9d7a9e947e7cf161cf664b75e397f811"},
                        {gh + "cudart-llama-bin-win-cuda-12.4-x64.zip", "cudart.zip", 391443627ull,
                         "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"}};
-            p.proof = {"ggml-cuda.dll", "cudart64_12.dll", "cublas64_12.dll"};
+            p.proof = {"runtime\\ggml-cuda.dll", "runtime\\cudart64_12.dll", "runtime\\cublas64_12.dll"};
         }
         v.push_back(p);
     }
@@ -71,12 +71,38 @@ std::vector<Pack> catalog() {
                     "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb"}};
         v.push_back(p);
     }
+    const std::string sd = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1158-b3319c0/";
+    {
+        Pack p; p.id = "sd"; p.label = "Image engine (CPU and Vulkan)"; p.zip = true;
+        p.note = "stable-diffusion.cpp: pictures on NVIDIA, AMD and Intel graphics or on the processor.";
+        p.files = {{sd + "sd-master-b3319c0-bin-win-cpu-x64.zip", "sd-cpu.zip", 19139978ull, "100ddf7399cdd90df16b1d257ff71febaad041583c05df673f6234c52994e74d", "sd\\cpu"},
+                   {sd + "sd-master-b3319c0-bin-win-vulkan-x64.zip", "sd-vulkan.zip", 31162099ull, "aff51913e94a2b3165fd058660a61fabc882333e57d811154e50ab67bb439555", "sd\\vulkan"}};
+        p.proof = {"sd\\cpu\\sd-cli.exe", "sd\\vulkan\\sd-cli.exe"};
+        v.push_back(p);
+    }
+    if (cuda >= 1200) {
+        Pack p; p.id = "sd-cuda"; p.label = "Image engine for CUDA (NVIDIA)"; p.zip = true;
+        p.note = "Faster pictures on NVIDIA graphics cards. Optional.";
+        p.files = {{sd + "sd-master-b3319c0-bin-win-cuda12-x64.zip", "sd-cuda.zip", 428091520ull, "46cb539d4539dcf8981f60a194853c8b7c547675b8808d1e69aab5787f9d81d1", "sd\\cuda"},
+                   {sd + "cudart-sd-bin-win-cu12-x64.zip", "sd-cudart.zip", 563452046ull, "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", "sd\\cuda"}};
+        p.proof = {"sd\\cuda\\sd-cli.exe", "sd\\cuda\\cudart64_12.dll"};
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "sdxl"; p.label = "Stable Diffusion XL Base 1.0 and its fixed VAE";
+        p.note = "Image model by Stability AI (CreativeML Open RAIL++-M licence); VAE by madebyollin (MIT). Optional.";
+        p.files = {{"https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors", "SD\\sd_xl_base_1.0.safetensors",
+                    6938078334ull, "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"},
+                   {"https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/main/sdxl_vae.safetensors", "SD\\sdxl_vae.safetensors",
+                    334641162ull, "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1"}};
+        v.push_back(p);
+    }
     return v;
 }
 
 bool packInstalled(const Pack& p) {
     if (p.zip) {
-        for (auto& f : p.proof) if (!sys::exists(sys::join(sys::runtimeDir(), f))) return false;
+        for (auto& f : p.proof) if (!sys::exists(sys::join(sys::dataDir(), f))) return false;
         return true;
     }
     for (auto& f : p.files) if (sys::fileSize(sys::join(sys::modelDir(), f.name)) != f.size) return false;
@@ -171,23 +197,25 @@ void Downloader::run(std::vector<Pack> packs) {
         }
         if (ok && p.zip) {
             phase("Installing", p.label);
-            const std::string staged = sys::join(work, "x_" + p.id);
-            sys::removeTree(staged);
-            for (auto& z : zips) if (!(ok = sys::unzip(z, staged, err))) break;
-            if (ok) {
-                std::vector<std::string> files;
-                sys::listFiles(staged, files, 4);
-                sys::makeDirs(sys::runtimeDir());
-                for (auto& rel : files) {
-                    const std::string from = sys::join(staged, rel), to = sys::join(sys::runtimeDir(), sys::fileName(rel));
-                    if (!MoveFileExW(sys::widen(from).c_str(), sys::widen(to).c_str(), MOVEFILE_REPLACE_EXISTING)) {
-                        // an identical file that the running engine holds open is fine
-                        if (sys::fileSize(from) == sys::fileSize(to)) continue;
-                        ok = false; err = "cannot replace " + sys::fileName(rel) + ": stop the model and try again"; break;
+            for (size_t z = 0; ok && z < zips.size(); z++) {
+                const std::string staged = sys::join(work, "x_" + p.id), into = sys::join(sys::dataDir(), p.files[z].into);
+                sys::removeTree(staged);
+                ok = sys::unzip(zips[z], staged, err);
+                if (ok) {
+                    std::vector<std::string> files;
+                    sys::listFiles(staged, files, 4);
+                    sys::makeDirs(into);
+                    for (auto& rel : files) {
+                        const std::string from = sys::join(staged, rel), to = sys::join(into, sys::fileName(rel));
+                        if (!MoveFileExW(sys::widen(from).c_str(), sys::widen(to).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                            // an identical file that a running engine holds open is fine
+                            if (sys::fileSize(from) == sys::fileSize(to)) continue;
+                            ok = false; err = "cannot replace " + sys::fileName(rel) + ": stop the model and try again"; break;
+                        }
                     }
                 }
+                sys::removeTree(staged);
             }
-            sys::removeTree(staged);
             if (ok) for (auto& z : zips) sys::removeFile(z);
         }
     }

@@ -1,0 +1,45 @@
+// Making pictures: built in with stable-diffusion.cpp (SDXL on CUDA, Vulkan - NVIDIA, AMD, Intel - or the
+// processor), or with Dopplers Bakery when its program is set in the settings.
+// Every run writes a log to DATA\logs\images with the devices, the engine's output and the graphics use.
+#pragma once
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace images {
+
+struct Request {
+    std::string tool;                    // "internal" or "bakery"
+    std::string prompt, negative;
+    std::string shape = "square";        // square, portrait, landscape, wide, tall
+    std::string source;                  // full path of a picture to change, "" to make a new one
+    int strength = 60;                   // how much of the source may change, percent
+    long long seed = -1;                 // -1: a new random one
+    std::string output;                  // full path of the .png to write
+    std::string model;                   // built-in generator: another model file, "" = the one of the settings
+};
+struct Result {
+    bool ok = false;
+    std::string error, backend, model, logFile, gpuNote;
+    long long seed = 0;
+    int width = 0, height = 0;
+    double seconds = 0;
+};
+
+bool internalReady(std::string* why = nullptr);
+bool bakeryReady();
+std::string toolLabel(const std::string& tool);
+std::string modelFile();                 // the image model of the settings (full path)
+std::vector<std::string> models();       // image models in MODEL\SD (names relative to MODEL)
+std::string vaeFile();                   // "" when none
+Result generate(const Request& r, const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress);
+
+// a small picture made with the built-in generator to see that it works
+struct Test { bool running = false, ok = false; std::string stage, result; };
+bool startTest(std::string& err);
+void stopTest();
+Test testState();
+}

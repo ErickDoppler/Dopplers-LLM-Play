@@ -94,3 +94,7 @@ Dopplers-LLM-Play\
   better and more stable prompts; choice between Bakery (Krea) and the internal generator when Bakery is set up;
   a LoRA list for MODEL\LORAs with enable / disable, refresh and priority, applied as a chain.
   Reference: https://github.com/intel/openvino-ai-plugins-gimp ("complete port of OpenVINO in C++" - open questions).
+* Images (2026-11-29): done with stable-diffusion.cpp. Decisions: OpenVINO skipped for now, Vulkan on Intel graphics with
+  logging; SDXL Base 1.0 + fixed VAE downloadable or manual path; LoRAs for image and chat model; improved prompts; the
+  generator is asked on the first picture of a chat, with a button under each picture to use another one; anonymous
+  visitors one picture per visit (setting). Not verified on an Intel laptop.

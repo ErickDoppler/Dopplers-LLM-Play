@@ -249,10 +249,15 @@ bool Chats::compress(const std::string& owner, const std::string& id, std::strin
     return enqueue(job, err);
 }
 
-bool Chats::answer(const std::string& owner, const std::string& id, int askId, const std::string& choice, const std::string& value) {
+bool Chats::answer(const std::string& owner, const std::string& id, int askId, const std::string& choice, const std::string& value, bool desktop) {
     std::lock_guard<std::mutex> g(m_);
     const JobPtr j = jobOf(owner, id);
     if (!j || !j->asking || j->askId != askId || j->answered) return false;
+    // permissions are given on the PC only; open questions also by the web user who owns the chat
+    if (!desktop && !j->question.boolean("open", false)) return false;
+    bool offered = choice == "deny";                       // only what the question offers
+    for (auto& b : j->question.get("buttons").a) offered |= b.str("id") == choice;
+    if (!offered) return false;
     j->reply.choice = choice; j->reply.value = value; j->answered = true;
     cv_.notify_all();
     return true;
@@ -402,7 +407,7 @@ Json Chats::tasks(const std::string& owner, bool full) {
         o["tokens"] = j->tokens; o["speed"] = j->speed; o["promptDone"] = j->promptDone; o["promptTotal"] = j->promptTotal;
         o["parts"] = j->parts; o["thought"] = j->thought; o["ahead"] = ahead; o["asking"] = j->asking;
         // only the app's own window sees and answers permission questions
-        if (j->asking && full) o["question"] = j->question;
+        if (j->asking && (full || j->question.boolean("open", false))) o["question"] = j->question;
         out.push(o);
     };
     for (auto& j : active_) add(j, 0);
@@ -449,7 +454,8 @@ void Chats::run(const JobPtr& job) {
             std::lock_guard<std::mutex> g(m_);
             if (Chat* c = find(job->user, job->chat)) { c->doc["compressError"] = std::string("the chat could not be compressed"); save(job->user, *c, false); }
         }
-    } else answerJob(job);
+    } else if (!job->again.isNull()) redoJob(job);
+    else answerJob(job);
     std::lock_guard<std::mutex> g(m_);
     active_.erase(std::remove(active_.begin(), active_.end(), job), active_.end());
     cv_.notify_all();
@@ -460,6 +466,7 @@ Answer Chats::ask(const JobPtr& job, const Ask& a) {
     Json q = Json::object();
     q["title"] = a.title; q["detail"] = sys::toUtf8(a.detail); q["warning"] = a.warning;
     q["inputLabel"] = a.inputLabel; q["input"] = a.input;
+    q["open"] = a.open;
     Json b = Json::array();
     for (auto& x : a.buttons) { Json o = Json::object(); o["id"] = x.first; o["label"] = x.second; b.push(o); }
     q["buttons"] = b;
@@ -708,9 +715,14 @@ void Chats::answerJob(const JobPtr& job) {
                     ctx.ask = [&](const Ask& a) { return this->ask(job, a); };
                     ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
                     ctx.artifact = [&](const std::string& rel) { std::lock_guard<std::mutex> g(m_); job->files.push(rel); };
+                    std::string imageTool;
+                    imageContext(job, doc, ctx, imageTool);
                     res = agent::run(ctx, tc.name, tc.args);
                     std::lock_guard<std::mutex> g(m_);
-                    if (Chat* c = find(job->user, job->chat)) c->allowEdits = allowEdits;
+                    if (Chat* c = find(job->user, job->chat)) {
+                        c->allowEdits = allowEdits;
+                        if (!imageTool.empty()) { c->doc["imageTool"] = imageTool; doc["imageTool"] = imageTool; }
+                    }
                 }
                 Json tm = Json::object(); tm["role"] = "tool"; tm["tool_call_id"] = tc.id; tm["content"] = sys::toUtf8(res.text);
                 messages.push(tm); trace.push(tm);
@@ -718,6 +730,7 @@ void Chats::answerJob(const JobPtr& job) {
                 Json p = Json::object();
                 p["type"] = "tool"; p["name"] = tc.name; p["title"] = sys::toUtf8(res.title);
                 p["shown"] = sys::toUtf8(shorten(res.shown, 20000)); p["ok"] = res.ok;
+                if (!res.image.isNull()) p["image"] = res.image;
                 job->parts.push(p);
                 job->generating = 0; job->tokens = 0; job->promptDone = 0;
             }
@@ -760,5 +773,99 @@ void Chats::answerJob(const JobPtr& job) {
     m["seconds"] = sys::now() - job->started;
     c->doc["messages"].push(m);
     if (used) c->doc["used"] = used;
+    save(job->user, *c);
+}
+
+// What the picture tool needs to know about the chat.
+void Chats::imageContext(const JobPtr& job, const Json& doc, AgentContext& ctx, std::string& imageTool) {
+    const auto& all = doc.get("messages").a;
+    for (size_t i = all.size(); i-- > 0;)
+        if (all[i].str("role") == "user") { ctx.userText = all[i].str("text"); break; }
+    for (size_t i = all.size(); i-- > 0 && ctx.lastPicture.empty();) {
+        const auto& files = all[i].get("files").a;
+        for (size_t k = files.size(); k-- > 0;)
+            if (isImage(files[k].asStr())) { ctx.lastPicture = sys::join(userDir(job->user), files[k].asStr()); break; }
+    }
+    {
+        std::lock_guard<std::mutex> g(m_);
+        for (size_t k = job->files.a.size(); k-- > 0;)
+            if (isImage(job->files.a[k].asStr())) { ctx.lastPicture = sys::join(userDir(job->user), job->files.a[k].asStr()); break; }
+    }
+    imageTool = doc.str("imageTool");
+    ctx.imageTool = &imageTool;
+    ctx.imageAllowed = [this, job](std::string& why) {
+        if (!anonymous(job->user)) return true;
+        const int most = Settings::get().num("anonymous_images");
+        std::lock_guard<std::mutex> g(m_);
+        Chat* c = find(job->user, job->chat);
+        if (c && c->doc.integer("pictures", 0) < most) return true;
+        why = most <= 0 ? "visitors cannot make pictures here: log in" : "anonymous visitors can make " + std::to_string(most) + " picture(s) per visit: log in to make more";
+        return false;
+    };
+    ctx.imageCounted = [this, job] {
+        std::lock_guard<std::mutex> g(m_);
+        if (Chat* c = find(job->user, job->chat)) c->doc["pictures"] = c->doc.integer("pictures", 0) + 1;
+    };
+}
+
+bool Chats::redo(const std::string& owner, const std::string& id, int message, int part, const std::string& tool, const std::string& model,
+                 bool trusted, std::string& err) {
+    std::lock_guard<std::mutex> g(m_);
+    Chat* c = find(owner, id);
+    if (!c) { err = "this chat no longer exists"; return false; }
+    const auto& all = c->doc.get("messages").a;
+    Json meta;
+    if (message >= 0 && message < (int)all.size()) {
+        const auto& parts = all[(size_t)message].get("parts").a;
+        if (part >= 0 && part < (int)parts.size()) meta = parts[(size_t)part].get("image");
+    }
+    if (meta.isNull()) { err = "that picture is not there any more"; return false; }
+    if (tool != "internal" && tool != "bakery") { err = "unknown generator"; return false; }
+    if (!model.empty()) {
+        bool known = false;
+        for (auto& m : images::models()) known |= m == model;
+        if (!known) { err = "unknown image model"; return false; }
+    }
+    auto job = std::make_shared<Job>();
+    job->user = owner; job->chat = id; job->title = c->doc.str("title"); job->trusted = trusted && !anonymous(owner);
+    job->again = meta; job->againTool = tool; job->againModel = model;
+    return enqueue(job, err);
+}
+
+void Chats::redoJob(const JobPtr& job) {
+    Json doc;
+    { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; job->phase = "preparing"; }
+    std::string imageTool;
+    AgentContext ctx;
+    ctx.owner = job->user; ctx.trusted = job->trusted; ctx.cancel = &job->cancel;
+    ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
+    ctx.artifact = [&](const std::string& rel) { std::lock_guard<std::mutex> g(m_); job->files.push(rel); };
+    imageContext(job, doc, ctx, imageTool);
+    const Json& meta = job->again;
+    images::Request rq;
+    rq.tool = job->againTool; rq.model = job->againModel; rq.prompt = meta.str("prompt"); rq.shape = meta.str("shape", "square");
+    rq.seed = (long long)meta.num("seed", -1); rq.strength = meta.integer("strength", 60);
+    rq.negative = meta.str("negative");
+    if (rq.negative.empty() && rq.tool == "internal") rq.negative = Settings::get().str("image_negative");
+    const std::string source = meta.str("source");
+    if (!source.empty() && source.find("..") == std::string::npos) rq.source = sys::join(userDir(job->user), source);
+    ToolResult res;
+    std::string why;
+    if (!ctx.imageAllowed(why)) { res.ok = false; res.title = "Picture"; res.shown = why; }
+    else res = agent::picture(ctx, rq, meta.str("asked"));
+    std::lock_guard<std::mutex> g(m_);
+    Chat* c = find(job->user, job->chat);
+    if (!c) return;
+    Json p = Json::object();
+    p["type"] = "tool"; p["name"] = "generate_image"; p["title"] = sys::toUtf8(res.title); p["shown"] = sys::toUtf8(res.shown); p["ok"] = res.ok;
+    if (!res.image.isNull()) p["image"] = res.image;
+    Json m = Json::object(), parts = Json::array();
+    parts.push(p);
+    m["role"] = "assistant"; m["text"] = res.ok ? std::string("The picture was made again.") : std::string();
+    m["parts"] = parts;
+    if (!job->files.a.empty()) m["files"] = job->files;
+    if (job->cancel) m["note"] = "stopped";
+    m["seconds"] = sys::now() - job->started;
+    c->doc["messages"].push(m);
     save(job->user, *c);
 }

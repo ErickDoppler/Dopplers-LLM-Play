@@ -9,12 +9,12 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: early (milestone 3)
+## Status: early
 Works now: download setup; chat with streaming answers, pictures and text files; chat management; web access with HTTPS
-and users; the assistant's file, command, web and download tools with permission questions; downloadable artifacts;
-chat compression; a settings menu with a model test; day and night mode.
+and users; the assistant's file, command, web and download tools with permission questions; picture generation (built in
+or through Dopplers Bakery) with LoRAs; downloadable artifacts; chat compression; a settings menu; day and night mode.
 
-Not yet: Dopplers Bakery and 3D Curtain tools, system tray, new icons. See [docs/SPEC.md](docs/SPEC.md).
+Not yet: Bakery speech, audio and video, 3D Curtain, system tray, new icons. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
@@ -99,11 +99,36 @@ browser it downloads it.
 **Long chats.** When a chat fills about 80 % of the model's memory, older messages are summarised for the model (also by
 the **Compress** button). You still see the whole chat. A summary loses detail, and writing it can take minutes.
 
+## Pictures
+Ask for a picture in the chat, or attach one and ask for a change. Two generators:
+
+- **Built in:** [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) with **SDXL Base 1.0** and its
+  fixed VAE (download both on **Settings > Models**, or point to your own files on **Settings > Images**). Runs on CUDA,
+  Vulkan (NVIDIA, AMD, Intel graphics) or the processor.
+- **Dopplers Bakery** (optional): set the path of `DopplersBakery.exe`; the first picture of each chat then asks which one
+  to use. The button under a picture makes it again with the other generator or another model.
+
+The chat model rewrites your description into a better prompt (can be switched off); sizes are limited to those SDXL was
+trained on, with a standard list of things to avoid. When the card is too small for both, the chat model is unloaded while
+the picture is made. Anonymous web visitors get one picture per visit (`anonymous_images`).
+
+**LoRAs.** Put files in `MODEL\LORAs` and switch them on in **Settings > LoRAs**: order and strength matter.
+`.gguf` adapters go to the chat model, others to the image model. An LCM adapter switches to 8 fast steps by itself.
+
+Measured on an RTX 3080 Ti, 1024 x 1024: CUDA 16 s (10 s with the LCM LoRA), Vulkan 25 s, Bakery about a minute.
+
+### Logs for graphics problems (for example Intel integrated graphics)
+- `DATA\logs\images\*.log`: one per picture - adapters and drivers, devices the engine sees, its full output, and the
+  graphics use of the engine every second. A warning is written when the graphics processor stayed idle.
+- `DATA\logs\gpu.log`: the same summary for every chat answer.
+- To check a laptop: **Settings > Images > Run on: Vulkan**, press **Test**, ask the chat one question, and send these
+  two logs and `DATA\logs\engine.log`.
+
 ## Folders
 ```
 DopplersLLMPlay.exe
 DATA\     settings.csv, users.csv, PlayUsers.exe, engine (runtime\), logs\
-MODEL\    .gguf files
+MODEL\    .gguf files, SD\ (image models), LORAs\
 OUTPUT\   chats and files, per user (default\, anonymous\, <user name>\)
 ```
 Settings are in `DATA\settings.csv` (restart the app after editing it by hand), users in `DATA\users.csv`.

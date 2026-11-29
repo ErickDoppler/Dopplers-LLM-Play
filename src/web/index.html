@@ -104,6 +104,10 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .row span{flex:1;min-width:0;overflow-wrap:anywhere}
 .row small{display:block;color:var(--dim)}
 .good{color:var(--ok)}
+.picture img{display:block;max-width:min(520px,100%);max-height:70vh;border-radius:10px;border:1px solid var(--line);margin:6px 0}
+.picture button{font-size:13px;padding:2px 10px;margin-bottom:4px}
+.row input[type=checkbox]{flex:none}
+.row input[type=number]{flex:none}
 .dlg h2{margin:0 0 8px;font-size:18px}
 .dlg h4{margin:16px 0 4px}
 .pack{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -129,7 +133,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  .field{flex-wrap:wrap}
  .field label{width:100%}
  .row{flex-wrap:wrap}
- .row span{flex-basis:100%}
+ .row span{flex-basis:70%}
  header{padding:8px}
  #who{display:none}
  #project{max-width:96px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -185,7 +189,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 <div class="modal" id="setup" hidden><div class="dlg wide">
  <h2>Settings</h2>
  <div id="tabs">
-  <button data-tab="general">General</button><button data-tab="models">Models</button><button data-tab="webtab">Web access</button>
+  <button data-tab="general">General</button><button data-tab="models">Models</button><button data-tab="imagetab">Images</button><button data-tab="loratab">LoRAs</button><button data-tab="webtab">Web access</button>
   <button data-tab="userstab">Users</button><button data-tab="toolstab">Allowed tools</button>
  </div>
 
@@ -225,6 +229,41 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <div id="packs"></div>
   <div id="dlbox"></div>
   <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div>
+ </section>
+
+ <section data-page="imagetab">
+  <div id="imgstate" class="meta" style="display:block"></div>
+  <div class="field"><label>Generator</label><select id="image_tool">
+   <option value="ask">Ask once in each chat (when Bakery is set up too)</option><option value="internal">Always the built-in one</option><option value="bakery">Always Bakery</option></select></div>
+  <h4>Built-in generator</h4>
+  <div class="field"><label>Image model</label><input id="image_model" placeholder="Empty = MODEL\SD\sd_xl_base_1.0.safetensors" spellcheck="false"><button type="button" id="imageBrowse">Browse...</button></div>
+  <div class="field"><label>VAE</label><input id="image_vae" placeholder="Empty = MODEL\SD\sdxl_vae.safetensors" spellcheck="false"><button type="button" id="vaeBrowse">Browse...</button></div>
+  <div class="right"><button id="imageTest">Test</button></div>
+  <div id="imgtest"></div>
+  <div class="field"><label>Run on</label><select id="image_backend">
+   <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
+   <option value="vulkan">Vulkan (NVIDIA, AMD, Intel graphics)</option><option value="cpu">Processor only (very slow)</option></select></div>
+  <div class="field"><label>Better prompts</label><select id="image_enhance">
+   <option value="on">The chat model improves the description</option><option value="off">Use my words unchanged</option></select></div>
+  <div class="field"><label>Avoid</label><input id="image_negative" spellcheck="false"></div>
+  <div class="field"><label>Steps</label><input id="image_steps" type="number" min="1" max="150"></div>
+  <div class="field"><label>Guidance</label><input id="image_cfg" type="number" min="1" max="30" step="0.5"></div>
+  <div class="field"><label>Sampler</label><select id="image_sampler"><option>dpm++2m</option><option>dpm++2mv2</option><option>dpm++2s_a</option><option>euler</option><option>euler_a</option><option>heun</option><option>dpm2</option><option>er_sde</option><option>lcm</option></select></div>
+  <div class="field"><label>Schedule</label><select id="image_scheduler"><option>karras</option><option>discrete</option><option>exponential</option><option>ays</option><option>gits</option><option>simple</option></select></div>
+  <div class="meta" style="display:block">Turbo, Lightning and LCM models or adapters switch to their own few steps by themselves.</div>
+  <h4>Dopplers Bakery</h4>
+  <div class="field"><label>Program</label><input id="bakery_path" placeholder="Full path of DopplersBakery.exe, empty = not used" spellcheck="false"><button type="button" id="bakeryBrowse">Browse...</button></div>
+  <h4>Visitors</h4>
+  <div class="field"><label>Pictures each</label><input id="anonymous_images" type="number" min="0" max="1000" title="Pictures one anonymous visit may make"></div>
+  <h4>Downloads</h4>
+  <div class="meta">The image engine and SDXL are in the download list on the Models page.</div>
+ </section>
+
+ <section data-page="loratab">
+  <div class="meta" style="display:block">Files in <b>MODEL\LORAs</b>. Switched-on adapters are applied from top to bottom. <b>.gguf</b> files belong to the chat model, the others to the image model.</div>
+  <div class="right"><button id="loraRefresh">Refresh list</button></div>
+  <h4>Chat model</h4><div id="loraChat"></div>
+  <h4>Image model</h4><div id="loraImage"></div>
  </section>
 
  <section data-page="webtab">
@@ -490,9 +529,38 @@ function attachments(files) {
   }
   return box;
 }
+// a picture made by the assistant, with the way to make it again somewhere else
+function pictureNode(p, message, part) {
+  const box = el("div", "picture"), meta = p.image;
+  const url = fileUrl(meta.file), name = meta.file.split("/").pop();
+  const a = el("a"), img = el("img");
+  img.src = url; img.alt = meta.asked || name; a.href = url; a.download = name; a.title = me && me.desktop ? "Show in Explorer" : "Download";
+  if (me && me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: meta.file }))(); };
+  a.append(img); box.append(a);
+  const others = (state && state.painters || []).filter(x => !(x.tool === meta.tool && (x.tool === "bakery" || x.model === (meta.model || ""))));
+  if (others.length && message !== undefined) {
+    const b = el("button", "", others.length === 1 ? "Make it again with " + others[0].label : "Make it again with...");
+    const go = x => act(() => post("/api/image/redo", { chat: chatId, message, part, tool: x.tool, model: x.model }))();
+    b.onclick = () => {
+      if (others.length === 1) return go(others[0]);
+      const at = b.getBoundingClientRect();
+      showMenu(at.left, at.bottom + 4, others.map(x => [x.label, () => go(x)]), "Make it again with");
+    };
+    box.append(b);
+  }
+  return box;
+}
+const fileUrl = f => "/file/" + f.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : "");
+
 // one piece of an answer: text, or a step the assistant took
-function partNode(p) {
+function partNode(p, message, part) {
   if (p.type !== "tool") { const t = el("div"); markdown(t, p.text || ""); return t; }
+  if (p.image) {                         // the picture itself, with its details folded away
+    const w = el("div"), info = el("details", "step");
+    info.append(el("summary", "", "✓ " + p.title), el("div", "", p.shown || ""));
+    w.append(pictureNode(p, message, part), info);
+    return w;
+  }
   const d = el("details", "step" + (p.ok ? "" : " bad"));
   d.append(el("summary", "", (p.ok ? "✓ " : "✕ ") + p.title));
   if (p.shown) d.append(el("div", "", p.shown));
@@ -507,9 +575,11 @@ function messageNode(m, index) {
     body.textContent = m.text; d.append(body); return d;
   }
   if (m.thought) { const t = el("details"); t.append(el("summary", "", "Thinking"), el("div", "", m.thought)); d.append(t); }
-  if (m.parts && m.parts.length) body.append(...m.parts.map(partNode)); else markdown(body, m.text || "");
+  if (m.parts && m.parts.length) body.append(...m.parts.map((p, k) => partNode(p, index, k))); else markdown(body, m.text || "");
   d.append(body);
-  if (m.files && m.files.length) d.append(attachments(m.files));
+  const shownAbove = new Set((m.parts || []).filter(p => p.image).map(p => p.image.file));
+  const rest = (m.files || []).filter(f => !shownAbove.has(f));
+  if (rest.length) d.append(attachments(rest));
   if (m.error) d.append(el("div", "err", m.error));
   const meta = el("div", "meta"), parts = [];
   if (m.note) parts.push(m.note);
@@ -583,7 +653,7 @@ function renderLive(task) {
     const key = JSON.stringify(p);
     if (live.keys[i] === key) return;
     live.keys[i] = key;
-    const node = partNode(p);
+    const node = partNode(p);       // no "make it again" while the answer is running
     if (live.body.children[i]) live.body.children[i].replaceWith(node); else live.body.append(node);
   });
   const q = task.question;
@@ -739,9 +809,10 @@ function show(id, value) {
   if (e.dataset.last !== v && document.activeElement !== e) { e.value = v; e.dataset.last = v; }
 }
 const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.key === k) return false; box.dataset.key = k; box.textContent = ""; return true; };
-const NUMBERS = ["context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
+const NUMBERS = ["image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
-               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens"];
+               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "image_tool", "image_backend", "image_enhance",
+               "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images"];
 function renderSetup() {
   const s = state.setup, w = state.web;
   if (!s) return;
@@ -784,6 +855,36 @@ function renderSetup() {
   $("modelTest").textContent = t.running ? "Stop test" : "Test";
   $("modelTest").dataset.running = t.running ? "1" : "";
   $("modelUse").disabled = t.running;
+
+  const im = s.images, is = $("imgstate");
+  if (redraw(is, [im.ready, im.why, im.bakery])) {
+    is.append(el("div", im.ready ? "good" : "err", im.ready ? "✓ The built-in generator is ready." : "The built-in generator is not ready: " + im.why));
+    is.append(el("div", "", im.bakery ? "✓ Bakery is set up." : "Bakery is not set up (optional)."));
+  }
+  const it = $("imgtest");
+  if (redraw(it, [im.testRunning, im.testStage, im.testResult])) {
+    if (im.testRunning) it.append(el("div", "meta", "Testing: " + im.testStage + "..."));
+    else if (im.testResult) it.append(el("div", im.testOk ? "good" : "err", (im.testOk ? "✓ " : "✕ ") + im.testResult));
+  }
+  $("imageTest").textContent = im.testRunning ? "Stop test" : "Test";
+  $("imageTest").dataset.running = im.testRunning ? "1" : "";
+  for (const [box, isChat] of [[$("loraChat"), true], [$("loraImage"), false]]) {
+    const list = s.loras.filter(l => l.chat === isChat);
+    if (box.contains(document.activeElement) && document.activeElement.type === "number") continue;
+    if (!redraw(box, list)) continue;
+    if (!list.length) box.append(el("div", "meta", "No files yet."));
+    list.forEach((l, i) => {
+      const row = el("div", "row"), on = el("input"), name = el("span", "", l.file), weight = el("input"), up = el("button", "", "▲"), down = el("button", "", "▼");
+      on.type = "checkbox"; on.checked = l.enabled; on.title = "Use this adapter";
+      weight.type = "number"; weight.step = "0.05"; weight.min = "-4"; weight.max = "4"; weight.value = l.weight; weight.title = "Strength"; weight.style.width = "80px";
+      up.disabled = i === 0; down.disabled = i === list.length - 1; up.title = "Apply earlier"; down.title = "Apply later";
+      const change = act(() => post("/api/lora", { action: "set", file: l.file, enabled: on.checked, weight: Number(weight.value) }));
+      on.onchange = weight.onchange = change;
+      up.onclick = act(() => post("/api/lora", { action: "move", file: l.file, step: -1 }));
+      down.onclick = act(() => post("/api/lora", { action: "move", file: l.file, step: 1 }));
+      row.append(on, name, weight, up, down); box.append(row);
+    });
+  }
 
   const info = $("webinfo");
   if (redraw(info, w)) {
@@ -843,6 +944,7 @@ function reset() {
   $("arts").textContent = ""; $("arts").dataset.key = ""; $("project").hidden = true; $("compress").hidden = true;
   $("msgs").textContent = ""; $("chats").textContent = ""; $("tasks").textContent = ""; renderPending();
 }
+let lastPainters = "[]";
 let polling = false;
 async function poll() {
   clearTimeout(timer);
@@ -874,7 +976,10 @@ async function poll() {
             if (gen === generation) open(id);
           }
         }
-        if (j.chat) { chat = j.chat; rev = j.chat.rev; renderChat(); }
+        const painters = JSON.stringify(j.painters || []);
+      if (j.chat) { chat = j.chat; rev = j.chat.rev; renderChat(); }
+      else if (chat && painters !== lastPainters) renderChat();
+      lastPainters = painters;
         renderState();
         renderLive(j.tasks.find(x => x.chat === chatId));
         if (!asked && j.setup && !j.setup.ready) { asked = true; showSetup(); }
@@ -999,6 +1104,11 @@ $("userForm").onsubmit = act(async e => {
   await post("/api/user", { action: "add", name: $("uname").value.trim(), md5: md5($("upass").value) });
   $("uname").value = $("upass").value = $("upass2").value = "";
 });
+$("imageBrowse").onclick = browse("image_model", "image", true);
+$("vaeBrowse").onclick = browse("image_vae", "image", true);
+$("bakeryBrowse").onclick = browse("bakery_path", "program", true);
+$("imageTest").onclick = act(() => post($("imageTest").dataset.running ? "/api/image/stop" : "/api/image/test"));
+$("loraRefresh").onclick = () => { delete $("loraChat").dataset.key; delete $("loraImage").dataset.key; poll(); };
 $("theme").onclick = () => setTheme(theme() === "light" ? "dark" : "light");
 $("themeSel").onchange = () => setTheme($("themeSel").value);
 $("login").onclick = act(async () => {

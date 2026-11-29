@@ -6,6 +6,8 @@
 #include "core/chats.h"
 #include "core/download.h"
 #include "core/engine.h"
+#include "core/images.h"
+#include "core/loras.h"
 #include "core/settings.h"
 #include "core/users.h"
 #include "util/sys.h"
@@ -131,6 +133,22 @@ Json artifacts(const std::string& owner) {
     return out;
 }
 
+// the picture generators a picture can be made again with
+Json painters(bool desktop) {
+    Json out = Json::array();
+    auto add = [&](const char* tool, const std::string& model, const std::string& label) {
+        Json o = Json::object(); o["tool"] = tool; o["model"] = model; o["label"] = label; out.push(o);
+    };
+    (void)desktop;
+    if (images::internalReady()) {
+        add("internal", "", images::toolLabel("internal"));
+        for (auto& m : images::models())
+            if (sys::lower(sys::fileName(m)) != sys::lower(sys::fileName(images::modelFile()))) add("internal", m, "Built-in (" + sys::fileName(m) + ")");
+    }
+    if (images::bakeryReady()) add("bakery", "", images::toolLabel("bakery"));
+    return out;
+}
+
 Json setupJson() {
     Engine& e = Engine::get();
     Settings& st = Settings::get();
@@ -179,6 +197,17 @@ Json setupJson() {
     Json list = Json::array();
     for (auto& u : users::load(sys::join(sys::dataDir(), "users.csv"))) { Json o = Json::object(); o["name"] = u.name; o["enabled"] = u.enabled; list.push(o); }
     setup["users"] = list;
+    Json iset = Json::object();
+    for (const char* k : {"image_tool", "image_backend", "image_model", "image_vae", "image_cfg", "image_sampler", "image_scheduler", "image_negative", "image_enhance", "bakery_path"}) setup["settings"][k] = st.str(k);
+    for (const char* k : {"image_steps", "anonymous_images"}) setup["settings"][k] = st.num(k);
+    std::string why;
+    iset["ready"] = images::internalReady(&why); iset["why"] = why; iset["bakery"] = images::bakeryReady();
+    const images::Test it = images::testState();
+    iset["testRunning"] = it.running; iset["testOk"] = it.ok; iset["testStage"] = it.stage; iset["testResult"] = sys::toUtf8(it.result);
+    setup["images"] = iset;
+    Json lr = Json::array();
+    for (auto& l : loras::list()) { Json o = Json::object(); o["file"] = sys::toUtf8(l.file); o["chat"] = l.chat; o["enabled"] = l.enabled; o["weight"] = l.weight; lr.push(o); }
+    setup["loras"] = lr;
     setup["tools"] = agent::allowedToolsJson();
     return setup;
 }
@@ -379,6 +408,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         j["engine"] = engineJson(desktop);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
         if (!guest) { j["chats"] = chats.list(owner); j["groups"] = chats.groups(owner); }
+        j["painters"] = painters(desktop);
         j["tasks"] = chats.tasks(owner, desktop);
         j["artifacts"] = artifacts(owner);
         if (!chat.empty()) {
@@ -414,6 +444,16 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     }
     if (r.path == "/api/stop") { chats.stop(owner, b.str("chat")); json(s, done); return; }
     if (r.path == "/api/compress") { if (!chats.compress(owner, b.str("chat"), err)) fail(s, err); else json(s, done); return; }
+    if (r.path == "/api/answer") {      // permissions: the PC only; choices (open questions): also the chat's web user
+        if (!chats.answer(owner, b.str("chat"), b.integer("id", 0), b.str("choice"), b.str("value"), desktop)) fail(s, "this question cannot be answered here or is closed");
+        else json(s, done);
+        return;
+    }
+    if (r.path == "/api/image/redo") {
+        if (!chats.redo(owner, b.str("chat"), b.integer("message", -1), b.integer("part", -1), b.str("tool"), b.str("model"), desktop, err)) fail(s, err);
+        else json(s, done);
+        return;
+    }
     if (guest) {
         fail(s, "please log in", 401); return;
     }
@@ -436,11 +476,6 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (!desktop) { fail(s, "only the owner of this PC can do that", 403); return; }
 
     // ---------------- control of the PC: the desktop window only
-    if (r.path == "/api/answer") {                          // a reply to a permission question
-        if (!chats.answer(owner, b.str("chat"), b.integer("id", 0), b.str("choice"), b.str("value"))) fail(s, "this question is no longer open");
-        else json(s, done);
-        return;
-    }
     if (r.path == "/api/project") {
         if (!chats.setProject(owner, b.str("chat"), b.str("path"), err)) fail(s, err); else json(s, done);
         return;
@@ -452,7 +487,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!safeUpload(rel) || !sys::exists(full)) { fail(s, "the file is gone"); return; }
         wchar_t windir[MAX_PATH]; GetWindowsDirectoryW(windir, MAX_PATH);
         const std::wstring args = L"/select,\"" + sys::widen(full) + L"\"";
-        ShellExecuteW(nullptr, L"open", (std::wstring(windir) + L"\explorer.exe").c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(nullptr, L"open", (std::wstring(windir) + L"\\explorer.exe").c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
         json(s, done); return;
     }
     if (r.path == "/api/download") {
@@ -473,6 +508,20 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         return;
     }
     if (r.path == "/api/model/stop") { Engine::get().stop(); json(s, done); return; }
+    if (r.path == "/api/image/test") {
+        if (chats.anyBusy()) { fail(s, "wait until the running answers are finished"); return; }
+        if (!images::startTest(err)) fail(s, err); else json(s, done);
+        return;
+    }
+    if (r.path == "/api/image/stop") { images::stopTest(); json(s, done); return; }
+    if (r.path == "/api/lora") {
+        bool chatKind = false, ok = false;
+        if (b.str("action") == "move") ok = loras::move(b.str("file"), b.integer("step", 1) < 0 ? -1 : 1, chatKind);
+        else ok = loras::change(b.str("file"), b.boolean("enabled", false), b.num("weight", 1.0), chatKind);
+        if (!ok) { fail(s, "this LoRA is not there any more"); return; }
+        if (chatKind && !Engine::get().testState().running) Engine::get().stop();      // adapters load with the model
+        json(s, done); return;
+    }
     if (r.path == "/api/user") {
         const std::string file = sys::join(sys::dataDir(), "users.csv"), action = b.str("action"), name = b.str("name"),
                           md5 = sys::lower(b.str("md5"));
@@ -510,6 +559,10 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
         const std::string search = sys::trim(b.str("search_url"));
         if (b.has("search_url") && search.rfind("https://", 0) != 0 && search.rfind("http://", 0) != 0) { fail(s, "the search address starts with https://"); return; }
+        for (const char* k : {"image_model", "image_vae", "bakery_path"}) {
+            const std::string f = sys::trim(b.str(k));
+            if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
+        }
         const std::string pfx = sys::trim(b.str("tls_pfx"));
         if (!pfx.empty() && !sys::exists(pfx)) { fail(s, "there is no such file: " + pfx); return; }
 
@@ -536,6 +589,16 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("agent_steps", 1, 200, nullptr);
         number("command_timeout", 10, 86400, nullptr);
         number("anonymous_max_tokens", 256, 131072, nullptr);
+        oneOf("image_tool", {"ask", "internal", "bakery"}, nullptr);
+        oneOf("image_backend", {"auto", "cuda", "vulkan", "cpu"}, nullptr);
+        oneOf("image_enhance", {"on", "off"}, nullptr);
+        oneOf("image_sampler", {"dpm++2m", "dpm++2s_a", "euler", "euler_a", "heun", "dpm2", "lcm", "dpm++2mv2", "er_sde"}, nullptr);
+        oneOf("image_scheduler", {"karras", "discrete", "exponential", "ays", "gits", "simple"}, nullptr);
+        number("image_steps", 1, 150, nullptr);
+        number("anonymous_images", 0, 1000, nullptr);
+        if (b.has("image_cfg")) { char v[16]; snprintf(v, sizeof v, "%.1f", std::max(1.0, std::min(30.0, b.num("image_cfg", 6.0)))); apply("image_cfg", v, nullptr); }
+        if (b.has("image_negative") && b.str("image_negative").size() < 2000) apply("image_negative", sys::trim(b.str("image_negative")), nullptr);
+        for (const char* k : {"image_model", "image_vae", "bakery_path"}) if (b.has(k)) apply(k, sys::trim(b.str(k)), nullptr);
         if (b.has("context")) { const int v = b.integer("context", 0); apply("context", std::to_string(v <= 0 ? 0 : std::max(4096, std::min(1048576, v))), &reload); }
         if (b.has("search_url")) apply("search_url", search, nullptr);
         if (b.has("web_host")) apply("web_host", sys::trim(b.str("web_host")), &webChanged);

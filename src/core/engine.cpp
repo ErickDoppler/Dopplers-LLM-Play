@@ -1,5 +1,7 @@
 #include "core/engine.h"
 #include "core/gguf.h"
+#include "core/gpumon.h"
+#include "core/loras.h"
 #include "core/settings.h"
 #include "util/sys.h"
 #include <ws2tcpip.h>
@@ -72,6 +74,7 @@ std::vector<std::string> Engine::models() {
         std::string l = sys::lower(f), n = sys::lower(sys::fileName(f));
         if (l.size() < 5 || l.compare(l.size() - 5, 5, ".gguf") != 0) continue;
         if (n.rfind("mmproj", 0) == 0 || n.rfind("imatrix", 0) == 0 || n.rfind("dspark", 0) == 0) continue;
+        if (l.rfind("sd/", 0) == 0 || l.rfind("loras/", 0) == 0) continue;   // image models and adapters
         size_t k = n.find("-of-");                                   // split models: list the first part only
         if (k != std::string::npos && k >= 5 && n.compare(k - 5, 5, "00001") != 0) continue;
         out.push_back(f);
@@ -212,6 +215,15 @@ bool Engine::launch(const std::string& model, const Plan& p, std::string& err) {
         for (auto& d : devices()) if (d.id == p.device && d.totalMiB < 20000) args += " --no-mmproj-offload";
     }
     if (Settings::get().num("threads") > 0) args += " -t " + std::to_string(Settings::get().num("threads"));
+    std::string adapters;                                   // relative paths: a drive colon would split the list
+    for (auto& l : loras::active(true)) {
+        std::string f = l.file;
+        for (auto& c : f) if (c == '/') c = '\\';
+        char w[32]; snprintf(w, sizeof w, "%.2f", l.weight);
+        adapters += (adapters.empty() ? "" : ",") + std::string("..\\..\\MODEL\\LORAs\\") + f + ":" + w;
+    }
+    if (!adapters.empty()) args += " --lora-scaled \"" + adapters + "\"";
+    args += " --log-colors off";
     args += " --log-file \"" + engineLog() + "\"";
     sys::makeDirs(sys::join(sys::dataDir(), "logs"));
     sys::removeFile(engineLog());
@@ -350,7 +362,7 @@ void Engine::runTest(const std::string& model, const std::string& vision) {
     Json msgs = Json::array(), u = Json::object();
     u["role"] = "user"; u["content"] = "Reply with the single word OK."; msgs.push(u);
     std::string answer;
-    const Reply r = chat(msgs, Json::array(), "none", 400, testCancel_, [&](const Delta& d) { answer += d.text + d.reasoning; });
+    const Reply r = chatNow(msgs, Json::array(), "none", 400, testCancel_, [&](const Delta& d) { answer += d.text + d.reasoning; });
     if (!r.ok) return finish(false, about + " loads, but cannot answer: " + r.error);
     if (sys::trim(answer).empty()) return finish(false, about + " loads, but its answer is empty (no chat template?).");
     const char* where = i.backend == "cpu" ? "the processor" : i.backend == "cuda" ? "CUDA" : "Vulkan";
@@ -361,7 +373,7 @@ void Engine::runTest(const std::string& model, const std::string& vision) {
 }
 
 void Engine::start() {
-    if (!testing_) startModel(chosenModel());
+    if (!testing_ && !lent_) startModel(chosenModel());
 }
 
 void Engine::startModel(const std::string& model) {
@@ -412,7 +424,7 @@ EngineInfo Engine::info() {
 }
 
 bool Engine::waitReady(const std::atomic<bool>& cancel, std::string& err) {
-    while (testing_) {                      // a model test borrows the engine for a moment
+    while (testing_ || lent_) {             // a model test or a picture borrows the engine for a moment
         if (cancel) { err = "cancelled"; return false; }
         Sleep(200);
     }
@@ -428,7 +440,7 @@ bool Engine::waitReady(const std::atomic<bool>& cancel, std::string& err) {
     }
 }
 
-Reply Engine::chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                    const std::function<void(const Delta&)>& onDelta) {
     Reply r;
     int port; std::string key;
@@ -532,5 +544,59 @@ Reply Engine::chat(const Json& messages, const Json& tools, const std::string& r
         } else if (!r.finish.empty()) r.ok = true;
         else r.error = "the connection to the engine was lost";
     }
+    return r;
+}
+
+Engine::Loan::~Loan() { if (engine) engine->lent_ = false; }
+
+bool Engine::lend(Loan& loan, const std::atomic<bool>& cancel) {
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> g(lendMutex_);
+            if (!lent_ && !testing_ && answering_ == 0) { lent_ = true; break; }
+        }
+        if (cancel) return false;
+        Sleep(200);
+    }
+    loan.engine = this;
+    halt();
+    return true;
+}
+
+// An answer: waits while the engine is lent, loads it again when needed, and records how much the graphics was used.
+Reply Engine::chat(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+                   const std::function<void(const Delta&)>& onDelta) {
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> g(lendMutex_);
+            if (!lent_) { answering_++; break; }
+        }
+        if (cancel) { Reply r; r.cancelled = true; return r; }
+        Sleep(200);
+    }
+    Reply r;
+    std::string err;
+    if (!waitReady(cancel, err)) { r.error = err; r.cancelled = cancel; }
+    else {
+        const EngineInfo i = info();
+        DWORD pid = 0;
+        { std::lock_guard<std::mutex> g(m_); if (process_) pid = GetProcessId(process_); }
+        GpuWatch watch;
+        if (pid && i.backend != "cpu") watch.start(pid);
+        r = chatNow(messages, tools, reasoning, maxTokens, cancel, onDelta);
+        watch.stop();
+        if (pid && i.backend != "cpu") {
+            const double peak = watch.peakUse();
+            char b[200];
+            snprintf(b, sizeof b, "answer on %s (%s): %d tokens, %.1f per second", i.backend.c_str(), i.device.c_str(), r.tokens, r.tokensPerSecond);
+            std::string line = sys::timestamp() + " " + b + "\r\n" + watch.summary();
+            if (peak >= 0 && peak < 15 && r.tokens > 40) line += "WARNING: " + i.backend + " was chosen but the graphics adapter stayed idle.\r\n";
+            const std::string file = sys::join(sys::dataDir(), "logs\\gpu.log");
+            if (sys::fileSize(file) > 2000000) sys::removeFile(file);
+            if (sys::fileSize(file) == 0) line = "graphics adapters:\r\n" + gpumon::adapters() + "\r\n" + line;
+            if (FILE* f = _wfopen(sys::widen(file).c_str(), L"ab")) { fwrite(line.data(), 1, line.size(), f); fclose(f); }
+        }
+    }
+    answering_--;
     return r;
 }
