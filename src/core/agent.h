@@ -34,6 +34,7 @@ struct AgentContext {
     std::string* imageTool = nullptr;    // the generator chosen for this chat
     std::string userText;                // the message the answer belongs to
     std::string lastPicture;             // full path of the newest picture of the chat, "" when none
+    std::vector<std::string> files;      // full paths of the chat's files, oldest first
     std::function<bool(std::string&)> imageAllowed;
     std::function<void()> imageCounted;
 };
@@ -47,7 +48,7 @@ struct ToolResult {
 };
 
 namespace agent {
-Json toolList(bool trusted);                                     // the "tools" value of a chat request
+Json toolList(bool trusted, bool anonymous = false);             // the "tools" value of a chat request
 std::string systemPrompt(bool trusted, const std::string& project);
 ToolResult run(AgentContext& c, const std::string& name, const std::string& arguments);
 // makes a picture as described (used by the model's tool and by "make it again")

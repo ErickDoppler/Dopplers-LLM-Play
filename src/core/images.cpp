@@ -321,7 +321,18 @@ images::Result runBakery(const images::Request& rq, const std::atomic<bool>& can
     return res;
 }
 
-std::mutex g_one;                          // one picture at a time
+std::mutex g_one;                          // one picture, sound, video or model at a time
+std::mutex g_statusMutex;
+
+// the language model steps aside when a big model would not fit beside it
+bool makeRoom(Engine::Loan& loan, const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress) {
+    const unsigned long long card = gpumon::mainAdapterMemory();
+    MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
+    const bool ownCard = card > 3ull * 1000 * 1000 * 1000;
+    if (!(ownCard && card < 22ull * 1000 * 1000 * 1000) && !(!ownCard && ms.ullAvailPhys < 14ull * 1000 * 1000 * 1000)) return true;
+    progress("making room: the chat model is unloaded for a moment");
+    return Engine::get().lend(loan, cancel);
+}
 std::mutex g_testMutex;
 images::Test g_test;
 std::thread g_testThread;
@@ -376,16 +387,68 @@ Result generate(const Request& r, const std::atomic<bool>& cancel, const std::fu
         Sleep(300);
         (void)one.try_lock();
     }
-    // the language model steps aside when the picture model would not fit beside it
     Engine::Loan loan;
-    const unsigned long long card = gpumon::mainAdapterMemory();
-    MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
-    const bool ownCard = card > 3ull * 1000 * 1000 * 1000;
-    if ((ownCard && card < 22ull * 1000 * 1000 * 1000) || (!ownCard && ms.ullAvailPhys < 14ull * 1000 * 1000 * 1000)) {
-        progress("making room: the chat model is unloaded for a moment");
-        if (!Engine::get().lend(loan, cancel)) { Result x; x.error = "stopped"; return x; }
-    }
+    if (!makeRoom(loan, cancel, progress)) { Result x; x.error = "stopped"; return x; }
     return r.tool == "bakery" ? runBakery(r, cancel, progress) : runInternal(r, cancel, progress);
+}
+
+std::string quoteArg(const std::string& s) { return quote(s); }
+
+// Runs another program that writes one result file, with a log, its graphics use and its progress lines.
+ToolRun runTool(const std::string& exe, const std::string& args, const std::string& tag, const std::string& label, const std::string& expected,
+                const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress, bool needsMemory) {
+    ToolRun res;
+    std::unique_lock<std::mutex> one(g_one, std::try_to_lock);
+    while (!one.owns_lock()) {
+        if (cancel) { res.error = "stopped"; return res; }
+        progress("waiting for another job to finish");
+        Sleep(300);
+        (void)one.try_lock();
+    }
+    Engine::Loan loan;
+    if (needsMemory && !makeRoom(loan, cancel, progress)) { res.error = "stopped"; return res; }
+    res.logFile = newLog(tag);
+    append(res.logFile, header("Dopplers LLM Play - " + label) + "program: " + exe + "\ncommand: " + args + "\n\n--- output:\n");
+    sys::removeFile(expected);
+    std::string tail;
+    GpuWatch gpu;
+    unsigned long code = 1;
+    const double t0 = sys::now();
+    std::string status = label + " is working";
+    double told = 0;
+    progress(status);
+    std::atomic<bool> finished{false};
+    std::thread clock([&] {                          // some programs say nothing for minutes: show the time passing
+        while (!finished) {
+            Sleep(500);
+            if (sys::now() - told < 2) continue;
+            told = sys::now();
+            std::string s;
+            { std::lock_guard<std::mutex> g(g_statusMutex); s = status; }
+            progress(s + ", " + std::to_string((int)(sys::now() - t0)) + " s");
+        }
+    });
+    const bool started = runWatched(exe, args, exe.substr(0, exe.find_last_of("\\/")), cancel, [&](const std::string& chunk) {
+        append(res.logFile, chunk);
+        tail += chunk;
+        if (tail.size() > 20000) tail.erase(0, tail.size() - 10000);
+        const size_t k = tail.rfind('[');            // Bakery: "\r[ 42%] status"
+        if (k != std::string::npos && tail.find("%]", k) != std::string::npos && tail.find("%]", k) - k < 6) {
+            const size_t e = tail.find_first_of("\r\n", k);
+            std::lock_guard<std::mutex> g(g_statusMutex);
+            status = label + " " + sys::trim(sys::toUtf8(tail.substr(k, e == std::string::npos ? e : e - k)));
+        }
+    }, gpu, code);
+    finished = true;
+    clock.join();
+    res.seconds = sys::now() - t0;
+    append(res.logFile, "\n\n--- exit code " + std::to_string(code) + " after " + std::to_string((int)res.seconds) + " s\n--- graphics use:\n" + gpu.summary() + gpu.timeline());
+    if (cancel) { res.error = "stopped"; return res; }
+    if (started && code == 0 && sys::fileSize(expected) > 100) { res.ok = true; return res; }
+    const std::string p = problem(tail);
+    res.error = label + " could not make the file" + (p.empty() ? std::string() : ": " + sys::toUtf8(p)) + " (log: " + sys::fileName(res.logFile) + ")";
+    sys::log(res.error);
+    return res;
 }
 
 bool startTest(std::string& err) {

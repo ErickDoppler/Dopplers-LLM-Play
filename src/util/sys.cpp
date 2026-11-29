@@ -2,6 +2,7 @@
 #include <bcrypt.h>
 #include <shellapi.h>
 #include <cstdio>
+#include <io.h>
 #include <mutex>
 #include <thread>
 
@@ -81,6 +82,7 @@ bool writeFile(const std::string& p, const std::string& data) {
     FILE* f = _wfopen(widen(tmp).c_str(), L"wb");
     if (!f) return false;
     bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    ok = fflush(f) == 0 && _commit(_fileno(f)) == 0 && ok;     // on disk before it replaces the old file: survives a power cut
     ok = fclose(f) == 0 && ok;
     if (ok) ok = MoveFileExW(widen(tmp).c_str(), widen(p).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     if (!ok) DeleteFileW(widen(tmp).c_str());

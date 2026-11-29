@@ -8,6 +8,7 @@
 #include "core/engine.h"
 #include "core/images.h"
 #include "core/loras.h"
+#include "core/media.h"
 #include "core/settings.h"
 #include "core/users.h"
 #include "util/sys.h"
@@ -51,7 +52,7 @@ std::string cookieValue(const std::string& header, const std::string& name) {
 }
 
 void reply(Stream& s, int code, const std::string& type, const std::string& body, const std::string& extra = "") {
-    const char* text = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden"
+    const char* text = code == 200 ? "OK" : code == 206 ? "Partial Content" : code == 400 ? "Bad Request" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden"
                      : code == 413 ? "Payload Too Large" : code == 429 ? "Too Many Requests" : "Not Found";
     std::string h = "HTTP/1.1 " + std::to_string(code) + " " + text + "\r\nContent-Type: " + type +
                     "\r\nContent-Length: " + std::to_string(body.size()) +
@@ -73,6 +74,9 @@ std::string mimeOf(const std::string& p) {
     if (ends(".gif")) return "image/gif";
     if (ends(".webp")) return "image/webp";
     if (ends(".bmp")) return "image/bmp";
+    if (ends(".mp3")) return "audio/mpeg";
+    if (ends(".wav")) return "audio/wav";
+    if (ends(".mp4")) return "video/mp4";
     return "application/octet-stream";          // everything else is downloaded, never rendered
 }
 
@@ -205,6 +209,11 @@ Json setupJson() {
     const images::Test it = images::testState();
     iset["testRunning"] = it.running; iset["testOk"] = it.ok; iset["testStage"] = it.stage; iset["testResult"] = sys::toUtf8(it.result);
     setup["images"] = iset;
+    for (const char* k : {"curtain_path", "speaker"}) setup["settings"][k] = st.str(k);
+    const media::Features f = media::features();
+    Json md = Json::object();
+    md["bakery"] = sys::toUtf8(f.bakeryNote); md["curtain"] = sys::toUtf8(f.curtainNote);
+    setup["media"] = md;
     Json lr = Json::array();
     for (auto& l : loras::list()) { Json o = Json::object(); o["file"] = sys::toUtf8(l.file); o["chat"] = l.chat; o["enabled"] = l.enabled; o["weight"] = l.weight; lr.push(o); }
     setup["loras"] = lr;
@@ -423,7 +432,23 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         std::string data;
         if (!safeUpload(rel) || !sys::readFile(sys::join(Chats::userDir(owner), rel), data)) { reply(s, 404, "text/plain", "not found"); return; }
         const std::string mime = mimeOf(rel);
-        reply(s, 200, mime, data, mime.rfind("image/", 0) == 0 ? "" : "Content-Disposition: attachment\r\n");
+        // uploaded pictures show in place; what the assistant made is offered as a download (the page still shows and plays it)
+        const bool inPlace = mime.rfind("image/", 0) == 0 && rel.rfind("uploads/", 0) == 0;
+        std::string extra = inPlace ? "" : "Content-Disposition: attachment\r\n";
+        int status = 200;
+        const std::string range = r.h["range"];              // players ask for parts to jump in a file
+        if (range.rfind("bytes=", 0) == 0 && !data.empty()) {
+            const size_t dash = range.find('-');
+            unsigned long long from = strtoull(range.c_str() + 6, nullptr, 10), to = data.size() - 1;
+            if (dash == 6) { const unsigned long long n = strtoull(range.c_str() + 7, nullptr, 10); from = n < data.size() ? data.size() - n : 0; }
+            else if (dash != std::string::npos && dash + 1 < range.size()) to = std::min<unsigned long long>(to, strtoull(range.c_str() + dash + 1, nullptr, 10));
+            if (from <= to && from < data.size()) {
+                extra += "Content-Range: bytes " + std::to_string(from) + "-" + std::to_string(to) + "/" + std::to_string(data.size()) + "\r\n";
+                data = data.substr((size_t)from, (size_t)(to - from + 1));
+                status = 206;
+            }
+        }
+        reply(s, status, mime, data, extra + "Accept-Ranges: bytes\r\n");
         return;
     }
     if (r.method != "POST") { reply(s, 404, "text/plain", "not found"); return; }
@@ -559,7 +584,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
         const std::string search = sys::trim(b.str("search_url"));
         if (b.has("search_url") && search.rfind("https://", 0) != 0 && search.rfind("http://", 0) != 0) { fail(s, "the search address starts with https://"); return; }
-        for (const char* k : {"image_model", "image_vae", "bakery_path"}) {
+        for (const char* k : {"image_model", "image_vae", "bakery_path", "curtain_path"}) {
             const std::string f = sys::trim(b.str(k));
             if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
         }
@@ -598,7 +623,9 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("anonymous_images", 0, 1000, nullptr);
         if (b.has("image_cfg")) { char v[16]; snprintf(v, sizeof v, "%.1f", std::max(1.0, std::min(30.0, b.num("image_cfg", 6.0)))); apply("image_cfg", v, nullptr); }
         if (b.has("image_negative") && b.str("image_negative").size() < 2000) apply("image_negative", sys::trim(b.str("image_negative")), nullptr);
-        for (const char* k : {"image_model", "image_vae", "bakery_path"}) if (b.has(k)) apply(k, sys::trim(b.str(k)), nullptr);
+        for (const char* k : {"image_model", "image_vae", "bakery_path", "curtain_path"}) if (b.has(k)) apply(k, sys::trim(b.str(k)), nullptr);
+        if (b.has("speaker") && b.str("speaker").size() < 40 && b.str("speaker").find_first_of(" \"\r\n") == std::string::npos) apply("speaker", b.str("speaker"), nullptr);
+        if (b.has("bakery_path")) media::refresh();
         if (b.has("context")) { const int v = b.integer("context", 0); apply("context", std::to_string(v <= 0 ? 0 : std::max(4096, std::min(1048576, v))), &reload); }
         if (b.has("search_url")) apply("search_url", search, nullptr);
         if (b.has("web_host")) apply("web_host", sys::trim(b.str("web_host")), &webChanged);

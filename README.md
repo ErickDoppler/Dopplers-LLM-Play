@@ -9,12 +9,13 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: early
+## Status: early (milestone 4)
 Works now: download setup; chat with streaming answers, pictures and text files; chat management; web access with HTTPS
-and users; the assistant's file, command, web and download tools with permission questions; picture generation (built in
-or through Dopplers Bakery) with LoRAs; downloadable artifacts; chat compression; a settings menu; day and night mode.
+and users; the assistant's file, command, web and download tools with permission questions; pictures (built in or
+through Bakery) with LoRAs; music, sounds, speech, video and 3D through Bakery and the 3D Curtain; downloadable
+artifacts; chat compression; a settings menu; day and night mode.
 
-Not yet: Bakery speech, audio and video, 3D Curtain, system tray, new icons. See [docs/SPEC.md](docs/SPEC.md).
+Not yet: system tray, new icons, a packaged release. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
@@ -123,6 +124,23 @@ Measured on an RTX 3080 Ti, 1024 x 1024: CUDA 16 s (10 s with the LCM LoRA), Vul
 - `DATA\logs\gpu.log`: the same summary for every chat answer.
 - To check a laptop: **Settings > Images > Run on: Vulkan**, press **Test**, ask the chat one question, and send these
   two logs and `DATA\logs\engine.log`.
+
+## Sound, speech, video and 3D
+These come from two separate programs; give their paths on **Settings > Media tools**.
+
+| Ask for | Program | Notes |
+|---|---|---|
+| Music, sound effects, single sounds (MP3) | [Dopplers Bakery](https://github.com/ErickDoppler/Dopplers-Bakery) | without a length: songs 90-320 s, one-shots 4-30 s, effects 1-10 s; at most 380 s |
+| Speech (WAV) | Bakery | voice in the settings or named in the chat |
+| Video with sound, from words or a picture (MP4) | Bakery | 320 x 192, 5 s unless you give a size or length; needs a 12 GB graphics card and a lot of memory (Bakery names 80 GB) |
+| 3D model from a picture (GLB, STL, OBJ, ...) | [Doppler's 3D Curtain](https://github.com/ErickDoppler/Dopplers-3D-Curtain) (`d3c.exe`) | shape only; needs its shape model; about half an hour without an NVIDIA card (the app asks first) |
+| 3D file: information, convert, reduce, wrap | 3D Curtain | on files made or attached in the chat |
+
+A feature appears only when the program says its models are there (choose or download them in that program).
+Logged-in web users get these tools; anonymous visitors do not. Results play in the chat and are listed as artifacts.
+
+Measured on an RTX 3080 Ti, including unloading the chat model: sound effect, speech or 20 s of music well under a
+minute; a 3D model about 1.5 minutes; the 5 s video about 2 minutes.
 
 ## Folders
 ```

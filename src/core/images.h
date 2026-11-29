@@ -37,6 +37,12 @@ std::vector<std::string> models();       // image models in MODEL\SD (names rela
 std::string vaeFile();                   // "" when none
 Result generate(const Request& r, const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress);
 
+// running another program (Bakery, 3D Curtain) that writes one result file
+struct ToolRun { bool ok = false; std::string error, logFile; double seconds = 0; };
+std::string quoteArg(const std::string& s);
+ToolRun runTool(const std::string& exe, const std::string& args, const std::string& tag, const std::string& label, const std::string& expected,
+                const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress, bool needsMemory = true);
+
 // a small picture made with the built-in generator to see that it works
 struct Test { bool running = false, ok = false; std::string stage, result; };
 bool startTest(std::string& err);

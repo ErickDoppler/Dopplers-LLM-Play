@@ -98,3 +98,5 @@ Dopplers-LLM-Play\
   logging; SDXL Base 1.0 + fixed VAE downloadable or manual path; LoRAs for image and chat model; improved prompts; the
   generator is asked on the first picture of a chat, with a button under each picture to use another one; anonymous
   visitors one picture per visit (setting). Not verified on an Intel laptop.
+* Milestone 4 done (2026-11-30): music, sound effects, speech and video through Bakery's command line; 3D from pictures
+  and 3D file work through d3c. Neither program needed changes. Left: milestone 5 (tray, icons, release).

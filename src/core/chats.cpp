@@ -625,7 +625,7 @@ void Chats::answerJob(const JobPtr& job) {
         bool allowEdits = false;
         { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; allowEdits = c->allowEdits; job->phase = "reading"; }
         const std::string project = job->trusted ? doc.str("project") : "";
-        const Json tools = agent::toolList(job->trusted);
+        const Json tools = agent::toolList(job->trusted, anonymous(job->user));
         auto assemble = [&]() {
             std::string sys_ = agent::systemPrompt(job->trusted, project);
             if (!doc.str("summary").empty())
@@ -790,6 +790,13 @@ void Chats::imageContext(const JobPtr& job, const Json& doc, AgentContext& ctx, 
         std::lock_guard<std::mutex> g(m_);
         for (size_t k = job->files.a.size(); k-- > 0;)
             if (isImage(job->files.a[k].asStr())) { ctx.lastPicture = sys::join(userDir(job->user), job->files.a[k].asStr()); break; }
+    }
+    for (auto& m : all)
+        for (auto& f : m.get("files").a)
+            if (f.asStr().find("..") == std::string::npos) ctx.files.push_back(sys::join(userDir(job->user), f.asStr()));
+    {
+        std::lock_guard<std::mutex> g(m_);
+        for (auto& f : job->files.a) ctx.files.push_back(sys::join(userDir(job->user), f.asStr()));
     }
     imageTool = doc.str("imageTool");
     ctx.imageTool = &imageTool;

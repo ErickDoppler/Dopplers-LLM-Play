@@ -38,6 +38,8 @@ const Def kDefs[] = {
     {"image_enhance", "on", "let the chat model improve picture descriptions: on or off"},
     {"bakery_path", "", "DopplersBakery.exe, empty = not used"},
     {"anonymous_images", "1", "pictures one anonymous visit may make"},
+    {"curtain_path", "", "d3c.exe of Doppler's 3D Curtain, empty = not used"},
+    {"speaker", "Ryan", "voice for speech made by Bakery"},
 };
 std::string path() { return sys::join(sys::dataDir(), "settings.csv"); }
 }

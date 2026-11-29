@@ -3,6 +3,7 @@
 #include "core/download.h"
 #include "core/engine.h"
 #include "core/images.h"
+#include "core/media.h"
 #include "core/settings.h"
 #include "ui/window.h"
 #include "util/sys.h"
@@ -64,6 +65,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     Chats::get().shutdown();
     Downloader::get().cancel();
     images::stopTest();
+    media::shutdown();
     Engine::get().stop();
     return rc;
 }

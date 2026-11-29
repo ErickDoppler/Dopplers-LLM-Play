@@ -1,5 +1,6 @@
 #include "core/agent.h"
 #include "core/engine.h"
+#include "core/media.h"
 #include "core/settings.h"
 #include "core/webget.h"
 #include "util/sys.h"
@@ -388,7 +389,7 @@ std::string checkProject(const std::string& path, std::string& full) {
     return "";
 }
 
-Json toolList(bool trusted) {
+Json toolList(bool trusted, bool anonymous) {
     Json t = Json::array();
     t.push(tool("save_artifact", "Save a text file the user can open or download: a document, table, script, web page and so on. "
                 "Use it when the user wants a file.", {{"name", "File name with extension, for example report.md"}, {"content", "The whole content of the file"}}, 2));
@@ -396,6 +397,7 @@ Json toolList(bool trusted) {
         t.push(tool("generate_image", "Make a picture from a description, or change the newest picture of this chat. Use it whenever the user wants a picture, drawing, photo or image.",
                     {{"description", "What the picture shows, in detail, with everything the user asked for"}, {"shape", "square, portrait, landscape, wide or tall"},
                      {"change_last_picture", "bool:Start from the newest picture of the chat and change it"}, {"strength", "int:How much of that picture may change, 20 to 90 percent"}}, 1));
+    media::addTools(t, trusted, anonymous);
     if (!trusted) return t;
     t.push(tool("list_files", "List files and folders of the project folder.", {{"path", "Folder inside the project, default ."}, {"depth", "int:Levels below it, 0 to 4, default 2"}}, 0));
     t.push(tool("read_file", "Read a text file of the project.", {{"path", "Path inside the project"}, {"first_line", "int:First line to read, default 1"}, {"line_count", "int:How many lines, default 400"}}, 1));
@@ -422,6 +424,7 @@ std::string systemPrompt(bool trusted, const std::string& project) {
         return "You are the assistant of Dopplers LLM Play. You cannot reach the user's computer or the internet. "
                "When the user asks for a file, you must create it with the save_artifact tool, not only show its text. "
                "When the user asks for a picture and you have generate_image, use it. "
+               "Use the other media tools you have (sound, speech, video, 3D) when asked for such files. "
                "Answer in the user's language.";
     std::string tools;
     for (auto& t : allowedTools()) tools += "\n  " + t.first + " = " + t.second;
@@ -491,6 +494,7 @@ ToolResult run(AgentContext& c, const std::string& name, const std::string& argu
         return good("File saved: " + n, "Saved. The user sees the file \"" + n + "\" under the answer and in the artifact list.");
     }
     if (name == "generate_image") return makePicture(c, a);
+    if (media::owns(name)) return media::run(c, name, a);
     if (!c.trusted) return failed(name, "this tool is not available here");
 
     std::string why;
