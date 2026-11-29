@@ -323,31 +323,43 @@ std::string improve(AgentContext& c, const std::string& tool, const std::string&
     return r.ok && !text.empty() && text.size() < 1500 ? text : request;
 }
 
+// Which generator makes the picture: the only one that is ready, the one of the settings, the one this chat chose,
+// or the one the owner of the chat picks now. false: no picture, result says why.
+}  // namespace
+namespace agent {
+bool chooseTool(AgentContext& c, std::string& tool, ToolResult& result) {
+    std::string why;
+    const bool internal = images::internalReady(&why), bakery = images::bakeryReady();
+    if (!internal && !bakery) { result = failed("Picture", "no picture generator is ready (" + why + ")"); return false; }
+    tool = internal ? "internal" : "bakery";
+    if (!internal || !bakery) return true;
+    const std::string fixed = Settings::get().str("image_tool");
+    if (fixed == "internal" || fixed == "bakery") tool = fixed;
+    else if (c.imageTool && !c.imageTool->empty()) tool = *c.imageTool;
+    else {
+        Ask q;
+        q.title = "Which picture generator should this chat use?";
+        q.detail = "You can make any picture again with the other one using the button under it.";
+        q.buttons = {{"internal", images::toolLabel("internal")}, {"bakery", images::toolLabel("bakery")}, {"deny", "Cancel"}};
+        q.open = true;                       // whoever owns the chat may answer, also over the web
+        const Answer r = c.ask(q);
+        if (r.choice != "internal" && r.choice != "bakery") { result = denied("Picture"); return false; }
+        tool = r.choice;
+        if (c.imageTool) *c.imageTool = tool;
+    }
+    return true;
+}
+
+}  // namespace agent
+namespace {
 ToolResult makePicture(AgentContext& c, const Json& a) {
     const std::string request = sys::trim(a.str("description"));
     if (request.empty()) return failed("Picture", "describe the picture");
     std::string why;
     if (c.imageAllowed && !c.imageAllowed(why)) return failed("Picture", why);
-    const bool internal = images::internalReady(&why), bakery = images::bakeryReady();
-    if (!internal && !bakery) return failed("Picture", "no picture generator is ready (" + why + ")");
-
-    std::string tool = internal ? "internal" : "bakery";
-    if (internal && bakery) {
-        const std::string fixed = Settings::get().str("image_tool");
-        if (fixed == "internal" || fixed == "bakery") tool = fixed;
-        else if (c.imageTool && !c.imageTool->empty()) tool = *c.imageTool;
-        else {
-            Ask q;
-            q.title = "Which picture generator should this chat use?";
-            q.detail = "You can make any picture again with the other one using the button under it.";
-            q.buttons = {{"internal", images::toolLabel("internal")}, {"bakery", images::toolLabel("bakery")}, {"deny", "Cancel"}};
-            q.open = true;                       // whoever owns the chat may answer, also over the web
-            const Answer r = c.ask(q);
-            if (r.choice != "internal" && r.choice != "bakery") return denied("Picture");
-            tool = r.choice;
-            if (c.imageTool) *c.imageTool = tool;
-        }
-    }
+    std::string tool;
+    ToolResult no;
+    if (!agent::chooseTool(c, tool, no)) return no;
 
     images::Request rq;
     rq.tool = tool;

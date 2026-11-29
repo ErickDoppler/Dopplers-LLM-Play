@@ -53,6 +53,14 @@ public:
     bool group(const std::string& owner, const std::string& action, const std::string& name, const std::string& to, std::string& err);
     void drop(const std::string& owner);            // forgets an anonymous visitor and removes its files
     Json tasks(const std::string& owner, bool full);   // running and waiting answers
+    // finished tasks, newest first: [{id,chat,title,kind,status,why,seconds,tokens,when}]
+    Json history(const std::string& owner);
+    void forget(const std::string& owner, const std::vector<std::string>& ids, bool all);
+    // the files the assistant made, as "artifacts/name"; deleting moves them to the Recycle Bin
+    bool removeArtifacts(const std::string& owner, const std::vector<std::string>& paths, std::string& err);
+    bool renameArtifact(const std::string& owner, const std::string& path, const std::string& name, std::string& err);
+    // copies without overwriting anything; returns how many, -1 on failure
+    int copyArtifacts(const std::string& owner, const std::vector<std::string>& paths, const std::string& folder, std::string& err);
     static std::string userDir(const std::string& owner);
 private:
     struct Chat { Json doc; long long rev = 1; bool allowEdits = false; };
@@ -61,6 +69,8 @@ private:
         bool trusted = false, compressOnly = false;
         Json again;                                  // "make it again": the stored picture settings
         std::string againTool, againModel;
+        std::string direct;                          // a "/image" command: no chat model involved
+        std::string failure;                         // why the task failed, for the task list
         std::atomic<bool> cancel{false};
         Json parts = Json::array(), files = Json::array();
         std::string thought;
@@ -85,6 +95,10 @@ private:
     void run(const JobPtr& job);
     void answerJob(const JobPtr& job);
     void redoJob(const JobPtr& job);
+    void directJob(const JobPtr& job);
+    void loadHistory(const std::string& owner);
+    void saveHistory(const std::string& owner);
+    void record(const JobPtr& job);                 // adds a task to the finished ones
     void imageContext(const JobPtr& job, const Json& doc, AgentContext& ctx, std::string& imageTool);
     bool summarise(const JobPtr& job, bool keepLast, std::string& err);
     Answer ask(const JobPtr& job, const Ask& a);
@@ -94,6 +108,7 @@ private:
     std::map<std::string, std::map<std::string, Chat>> users_;
     std::map<std::string, std::vector<std::string>> groups_;
     std::set<std::string> loaded_;
+    std::map<std::string, std::vector<Json>> history_;
     std::deque<JobPtr> queue_;
     std::vector<JobPtr> active_;
     std::thread dispatcher_;

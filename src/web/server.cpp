@@ -131,7 +131,7 @@ Json artifacts(const std::string& owner) {
     }
     std::sort(v.rbegin(), v.rend());
     Json out = Json::array();
-    for (size_t i = 0; i < v.size() && i < 100; i++) {
+    for (size_t i = 0; i < v.size() && i < 1000; i++) {
         Json o = Json::object(); o["path"] = "artifacts/" + v[i].second; o["name"] = v[i].second;
         o["size"] = sys::humanSize(sys::fileSize(sys::join(dir, v[i].second))); out.push(o);
     }
@@ -434,6 +434,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!guest) { j["chats"] = chats.list(owner); j["groups"] = chats.groups(owner); }
         j["painters"] = painters(desktop);
         j["tasks"] = chats.tasks(owner, desktop);
+        j["finished"] = chats.history(owner);
         j["artifacts"] = artifacts(owner);
         if (!chat.empty()) {
             const long long now = chats.rev(owner, chat);
@@ -492,6 +493,27 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (r.path == "/api/image/redo") {
         if (!chats.redo(owner, b.str("chat"), b.integer("message", -1), b.integer("part", -1), b.str("tool"), b.str("model"), desktop, err)) fail(s, err);
         else json(s, done);
+        return;
+    }
+    if (r.path == "/api/tasks") {                           // the list of finished tasks
+        std::vector<std::string> ids;
+        for (auto& x : b.get("ids").a) ids.push_back(x.asStr());
+        const std::string action = b.str("action");
+        if (action != "remove" && action != "clear") { fail(s, "unknown action"); return; }
+        chats.forget(owner, ids, action == "clear"); json(s, done); return;
+    }
+    if (r.path == "/api/artifacts") {                       // every owner manages their own files
+        std::vector<std::string> paths;
+        for (auto& x : b.get("paths").a) paths.push_back(x.asStr());
+        const std::string action = b.str("action");
+        bool good = false;
+        if (action == "delete") good = chats.removeArtifacts(owner, paths, err);
+        else if (action == "rename" && paths.size() == 1) good = chats.renameArtifact(owner, paths[0], b.str("name"), err);
+        else if (action == "copy" && desktop) {             // into a folder of this PC: the owner's window only
+            const int n = chats.copyArtifacts(owner, paths, b.str("folder"), err);
+            good = n >= 0; done["copied"] = n;
+        } else err = "unknown action";
+        if (good) json(s, done); else fail(s, err);
         return;
     }
     if (guest) {

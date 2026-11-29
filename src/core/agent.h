@@ -53,6 +53,8 @@ std::string systemPrompt(bool trusted, const std::string& project);
 ToolResult run(AgentContext& c, const std::string& name, const std::string& arguments);
 // makes a picture as described (used by the model's tool and by "make it again")
 ToolResult picture(AgentContext& c, images::Request request, const std::string& asked);
+// picks the picture generator (asking the owner of the chat when needed); false: result says why not
+bool chooseTool(AgentContext& c, std::string& tool, ToolResult& result);
 // "" when the folder may be a project folder, else why not; full receives the cleaned path
 std::string checkProject(const std::string& path, std::string& full);
 Json allowedToolsJson();                                          // [{name,path}]

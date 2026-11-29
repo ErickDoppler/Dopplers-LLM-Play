@@ -101,12 +101,21 @@ the **Project** button; file tools work only inside it.
 - Web users and anonymous visitors only get chat, attachments and files the assistant saves for them to download.
 
 **Artifacts** are listed on the right. On the PC a click shows the file in Explorer (nothing is run from the list); in a
-browser it downloads it.
+browser it downloads it. The menu of a file (right click, long press or the dots) copies it to a folder or downloads
+it, attaches it to your message, renames it (the chats that show it follow) or deletes it. Tick several files to copy or
+download, attach or delete them together. On the PC deleted files go to the Recycle Bin, where the drive has one.
+
+**Tasks.** Running and waiting tasks are listed above the artifacts and can be stopped from their menu. Finished ones
+stay below them (done, failed or stopped, with the reason and the time) until you remove them or press **Clear**.
 
 **Long chats.** When a chat fills about 80 % of the model's memory, older messages are summarised for the model (also by
 the **Compress** button). You still see the whole chat. A summary loses detail, and writing it can take minutes.
 
 ## Pictures
+**`/image your description`** sends your words to the picture generator exactly as written: the chat model is not used
+and never sees the message. Options before the description: `--portrait`, `--landscape`, `--wide`, `--tall`,
+`--square`, `--seed N`. It makes new pictures from words only.
+
 Ask for a picture in the chat, or attach one and ask for a change. Two generators:
 
 - **Built in:** [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) with **SDXL Base 1.0** and its

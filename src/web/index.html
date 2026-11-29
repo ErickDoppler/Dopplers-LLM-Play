@@ -74,7 +74,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #text{flex:1;min-width:0;resize:none;background:var(--panel);border-radius:12px;padding:10px 12px;max-height:220px}
 #text:focus{outline:1px solid var(--acc)}
 .sec{padding:10px 12px 4px;font-size:11px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
-#tasks,#arts{overflow:auto;padding:0 10px}
+#tasks,#done,#arts{overflow:auto;padding:0 10px}
 .step{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;margin:6px 0}
 .step.bad summary{color:var(--bad)}
 .step summary{overflow-wrap:anywhere;cursor:pointer}
@@ -85,11 +85,26 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .ask .buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .ask .warn{color:var(--warn);font-size:13px}
 .task.asking{border:1px solid var(--acc)}
-.art{display:block;color:var(--text);text-decoration:none;background:var(--panel2);border-radius:8px;padding:6px 10px;margin-bottom:6px;overflow-wrap:anywhere}
+.art,.task.row2{position:relative}
+.art{display:flex;gap:8px;align-items:flex-start;background:var(--panel2);border:1px solid transparent;border-radius:8px;padding:6px 26px 6px 8px;margin-bottom:6px;overflow-wrap:anywhere}
+.art.on{border-color:var(--acc)}
+.art a{flex:1;min-width:0;color:var(--text);text-decoration:none}
+.art input{flex:none;margin:3px 0 0}
 .art small{display:block;color:var(--dim)}
+.task.row2{padding-right:26px;cursor:pointer;overflow-wrap:anywhere}
+.task.failed{color:var(--bad)}
+.task small.why{max-height:3em;overflow:hidden}
+.art .more,.task .more{position:absolute;right:2px;top:3px}
+.art:hover .more,.task:hover .more{visibility:visible}
+.sec.head{display:flex;justify-content:space-between;align-items:center}
+.sec.head button,#artbar button{font-size:12px;padding:1px 8px;text-transform:none;letter-spacing:0}
+#artbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 10px 6px;font-size:13px}
+#artbar[hidden]{display:none}
+#artbar label{flex:1 0 100%;display:flex;gap:6px;align-items:center;white-space:nowrap;padding-left:9px;color:var(--dim)}
 .item.asking span::after{content:" ❓"}
-#tasks{max-height:50%}
-#arts{flex:1;color:var(--dim);font-size:13px}
+#tasks{max-height:25%;flex:none}
+#done{max-height:30%;flex:none;font-size:13px;color:var(--dim)}
+#arts{flex:1;min-height:90px;color:var(--dim);font-size:13px}
 .task{background:var(--panel2);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
 .task small{color:var(--dim);display:block}
 .bar{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:5px 0}
@@ -172,7 +187,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
    <div id="row">
     <button id="attach" title="Attach pictures or text files">+</button>
     <input type="file" id="file" multiple hidden>
-    <textarea id="text" rows="1" placeholder="Message"></textarea>
+    <textarea id="text" rows="1" placeholder="Message, or /image description" title="/image sends your words straight to the picture generator. Options: --portrait --landscape --wide --tall --seed N"></textarea>
     <select id="effort" title="How long the model thinks before answering">
      <option value="auto">think: auto</option><option value="none">none</option><option value="low">low</option>
      <option value="medium">medium</option><option value="high">high</option><option value="max">max</option>
@@ -184,7 +199,13 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  <aside id="right">
   <div class="grip" data-side="r"></div>
   <div class="sec">Running tasks</div><div id="tasks"></div>
-  <div class="sec">Artifacts</div><div id="arts"></div>
+  <div class="sec head"><span>Finished tasks</span><button id="doneClear" hidden>Clear</button></div><div id="done"></div>
+  <div class="sec">Artifacts</div>
+  <div id="artbar" hidden>
+   <label><input type="checkbox" id="artAll"> <span id="artCount"></span></label>
+   <button id="artGet">Download</button><button id="artAttach" title="Attach the selected files to your message">Attach</button><button id="artDel">Delete</button>
+  </div>
+  <div id="arts"></div>
  </aside>
 </div>
 <div id="shade"></div>
@@ -536,7 +557,7 @@ function attachments(files) {
   const box = el("div", "att");
   for (const f of files) {
     const url = "/file/" + f.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : ""), name = f.replace(/^uploads\/\d+-\d+-[0-9a-f]+-/, "").replace(/^artifacts\//, "");
-    if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f)) { const i = el("img"); i.src = url; i.alt = name; box.append(i); }
+    if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(f)) { const i = el("img"); i.src = url; i.alt = name; i.onerror = () => i.replaceWith(el("span", "chip", name + " (removed)")); box.append(i); }
     else if (/\.(mp3|wav|mp4)$/i.test(f)) {              // played in the page; the name under it saves or shows the file
       const w = el("div", "player"), p = el(/\.mp4$/i.test(f) ? "video" : "audio"), a = el("a", "chip", name);
       p.controls = true; p.preload = "metadata"; p.src = url; a.href = url; a.download = name; a.style.color = "inherit";
@@ -556,6 +577,7 @@ function pictureNode(p, message, part) {
   const url = fileUrl(meta.file), name = meta.file.split("/").pop();
   const a = el("a"), img = el("img");
   img.src = url; img.alt = meta.asked || name; a.href = url; a.download = name; a.title = me && me.desktop ? "Show in Explorer" : "Download";
+  img.onerror = () => box.replaceChildren(el("div", "meta", name + " is not there any more"));
   if (me && me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: meta.file }))(); };
   a.append(img); box.append(a);
   const others = (state && state.painters || []).filter(x => !(x.tool === meta.tool && (x.tool === "bakery" || x.model === (meta.model || ""))));
@@ -613,7 +635,11 @@ function messageNode(m, index) {
   return d;
 }
 const atBottom = () => { const s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 60; };
-const toBottom = () => { $("scroll").scrollTop = $("scroll").scrollHeight; };
+let following = true;                       // the end of the chat is on screen, or was when the content last grew
+$("scroll").addEventListener("scroll", () => { following = atBottom(); }, { passive: true });
+// pictures and players get their size only when loaded
+for (const type of ["load", "loadedmetadata"]) $("msgs").addEventListener(type, () => { if (following) toBottom(); }, true);
+const toBottom = () => { following = true; $("scroll").scrollTop = $("scroll").scrollHeight; };
 
 function renderChat() {
   const box = $("msgs"); box.textContent = ""; live = null;
@@ -661,12 +687,13 @@ function questionCard(q, forChat) {
   return card;
 }
 function renderLive(task) {
-  const stick = atBottom();
+  let news = false;                         // something new to show: go to it, wherever the user is
   if (!task) { if (live) { live.root.remove(); live = null; } return; }
   if (!live) {
     const root = el("div", "msg assistant"), det = el("details"), th = el("div"), body = el("div", "body"), question = el("div"), meta = el("div", "meta");
     det.append(el("summary", "", "Thinking"), th); root.append(det, body, question, meta); $("msgs").append(root);
     live = { root, det, th, body, question, meta, keys: [], asked: 0 };
+    news = true;
   }
   live.det.style.display = task.thought ? "" : "none"; live.th.textContent = task.thought;
   // only changed pieces are redrawn, so an opened step stays open
@@ -674,6 +701,7 @@ function renderLive(task) {
     const key = JSON.stringify(p);
     if (live.keys[i] === key) return;
     live.keys[i] = key;
+    news = news || !live.body.children[i];
     const node = partNode(p);       // no "make it again" while the answer is running
     if (live.body.children[i]) live.body.children[i].replaceWith(node); else live.body.append(node);
   });
@@ -689,22 +717,143 @@ function renderLive(task) {
   if (task.phase === "reading" && task.promptTotal) s += " " + Math.floor(100 * task.promptDone / task.promptTotal) + "%";
   if (task.seconds) s += " · " + task.seconds.toFixed(0) + " s";
   live.meta.textContent = s + "...";
-  if (stick || fresh) toBottom();
+  if (news || fresh || following) toBottom();
 }
+// ---------- tasks: running ones, and the finished ones until they are cleared ----------
+function renderTasks() {
+  const tb = $("tasks"), dl = state.setup && state.setup.download, loading = !!(dl && dl.running);
+  const key = JSON.stringify([loading, state.tasks.map(x => [x.chat, x.title, x.asking])]);
+  if (tb.dataset.key !== key && $("menu").hidden) {
+    tb.dataset.key = key; tb.textContent = "";
+    if (loading) tb.append(downloadNode(dl));
+    for (const x of state.tasks) {
+      const d = el("div", "task row2" + (x.asking ? " asking" : ""), x.title);
+      d.dataset.chat = x.chat; d.append(el("small")); d.onclick = () => open(x.chat);
+      withMenu(d, (a, b) => showMenu(a, b, [
+        ["Open the chat", () => open(x.chat)],
+        ["Stop", act(() => post("/api/stop", { chat: x.chat }))]
+      ]));
+      tb.append(d);
+    }
+    if (!tb.children.length) tb.append(el("div", "meta", "Nothing is running."));
+  } else if (loading && tb.dataset.key === key) tb.firstChild.replaceWith(downloadNode(dl));
+  // the numbers change all the time: only they are redrawn
+  for (const x of state.tasks) {
+    const s = tb.querySelector('[data-chat="' + x.chat + '"] small');
+    if (s) s.textContent = x.phase + (x.ahead ? " (" + x.ahead + " in queue)" : "") + (!x.asking && x.tokens ? " · " + x.tokens + " tokens" + (x.speed ? ", " + x.speed.toFixed(1) + "/s" : "") : "");
+  }
+}
+const forgetTasks = act(body => post("/api/tasks", body));
+const took = s => s < 90 ? Math.round(s) + " s" : Math.round(s / 60) + " min";
+function clock(when) {
+  const d = new Date(when * 1000), time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;
+}
+function openTaskChat(t) {
+  if (me.kind === "guest" || (state.chats || []).some(c => c.id === t.chat)) open(t.chat); else tell("That chat was deleted.");
+}
+function renderFinished() {
+  const box = $("done"), list = state.finished || [];
+  $("doneClear").hidden = !list.length;
+  const key = JSON.stringify(list.map(t => t.id)) + new Date().toDateString();
+  if (box.dataset.key === key || !$("menu").hidden) return;
+  box.dataset.key = key; box.textContent = "";
+  for (const t of list) {
+    const d = el("div", "task row2 " + t.status, (t.status === "done" ? "✓ " : t.status === "failed" ? "✕ " : "■ ") + t.title);
+    d.append(el("small", "", [t.kind, t.status, t.seconds ? took(t.seconds) : "", t.tokens ? t.tokens + " tokens" : "", clock(t.when)].filter(x => x).join(" · ")));
+    if (t.why) d.append(el("small", "why", t.why));
+    d.title = t.why || t.title; d.onclick = () => openTaskChat(t);
+    withMenu(d, (a, b) => showMenu(a, b, [
+      ["Open the chat", () => openTaskChat(t)],
+      ["Remove from the list", () => forgetTasks({ action: "remove", ids: [t.id] })]
+    ]));
+    box.append(d);
+  }
+  if (!list.length) box.append(el("div", "meta", "No finished tasks."));
+}
+$("doneClear").onclick = async () => { if (await confirm_("Clear the list of finished tasks? Chats and files stay.", "Clear")) forgetTasks({ action: "clear" }); };
+
+// ---------- artifacts: the files the assistant made ----------
+const picked = new Set();
+const reveal = path => act(() => post("/api/reveal", { path }))();
+const saveFiles = async list => {                     // the browser's own downloads, one after another
+  for (const f of list) {
+    const a = el("a"); a.href = fileUrl(f.path); a.download = f.name; document.body.append(a); a.click(); a.remove();
+    await new Promise(r => setTimeout(r, 300));
+  }
+};
+const copyFiles = act(async list => {
+  const to = (await post("/api/browse", { kind: "folder" })).path;
+  if (!to) return;
+  const j = await post("/api/artifacts", { action: "copy", paths: list.map(f => f.path), folder: to });
+  await tell("Copied " + j.copied + (j.copied === 1 ? " file to " : " files to ") + to);
+});
+async function attachFiles(list) {
+  const fresh = list.filter(f => !pending.some(p => p.path === f.path));
+  if (pending.length + fresh.length > 12) return tell("A message can carry at most 12 files.");
+  for (const f of fresh) pending.push({ name: f.name, path: f.path });
+  renderPending();
+  if (narrow()) panel("right", false);
+  $("text").focus();
+}
+const deleteFiles = act(async list => {
+  const what = list.length === 1 ? "\"" + list[0].name + "\"" : list.length + " files";
+  const after = me.kind === "guest" || !me.desktop ? " This cannot be undone here." : " Deleted files go to the Recycle Bin (a drive without one deletes them for good).";
+  if (!await confirm_("Delete " + what + "?" + after, "Delete")) return;
+  try { await post("/api/artifacts", { action: "delete", paths: list.map(f => f.path) }); }
+  finally { pending = pending.filter(p => !list.some(f => f.path === p.path)); renderPending(); }
+});
+const renameFile = act(async f => {
+  const name = await prompt_("New name of the file", f.name);
+  if (!name || name === f.name) return;
+  await post("/api/artifacts", { action: "rename", paths: [f.path], name });
+  picked.delete(f.path); pending = pending.filter(p => p.path !== f.path); renderPending();
+});
+function artifactMenu(f, x, y) {
+  const own = me.desktop
+    ? [["Show in Explorer", () => reveal(f.path)], ["Copy to a folder...", () => copyFiles([f])]]
+    : [["Download", () => saveFiles([f])]];
+  showMenu(x, y, own.concat([
+    ["Attach to the message", () => attachFiles([f])],
+    ["Rename...", () => renameFile(f)],
+    ["Delete", () => deleteFiles([f])]
+  ]), f.name);
+}
+const chosen = () => (state && state.artifacts || []).filter(f => picked.has(f.path));
+function renderArtifactBar() {
+  const all = (state.artifacts || []).length, n = chosen().length;
+  $("artbar").hidden = !all;
+  $("artAll").checked = n > 0 && n === all; $("artAll").indeterminate = n > 0 && n < all;
+  $("artCount").textContent = n ? n + " selected" : "Select all";
+  $("artGet").textContent = me.desktop ? "Copy to..." : "Download";
+  for (const id of ["artGet", "artAttach", "artDel"]) $(id).disabled = !n;
+}
+$("artAll").onchange = () => {
+  for (const f of state.artifacts || []) $("artAll").checked ? picked.add(f.path) : picked.delete(f.path);
+  $("arts").dataset.key = ""; renderArtifacts();
+};
+$("artGet").onclick = () => me.desktop ? copyFiles(chosen()) : saveFiles(chosen());
+$("artAttach").onclick = () => attachFiles(chosen());
+$("artDel").onclick = () => deleteFiles(chosen());
 function renderArtifacts() {
   const box = $("arts"), list = state.artifacts || [];
+  for (const p of [...picked]) if (!list.some(f => f.path === p)) picked.delete(p);
+  renderArtifactBar();
   const key = JSON.stringify(list) + anon;
-  if (box.dataset.key === key) return;
+  if (box.dataset.key === key || !$("menu").hidden) return;
   box.dataset.key = key; box.textContent = "";
   for (const f of list) {
-    const a = el("a", "art", f.name);
+    const row = el("div", "art" + (picked.has(f.path) ? " on" : "")), check = el("input"), a = el("a", "", f.name);
+    check.type = "checkbox"; check.checked = picked.has(f.path); check.title = "Select";
+    check.onchange = () => { check.checked ? picked.add(f.path) : picked.delete(f.path); row.classList.toggle("on", check.checked); renderArtifactBar(); };
     a.append(el("small", "", f.size));
-    a.href = "/file/" + f.path.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : "");
-    a.download = f.name;
+    a.href = fileUrl(f.path); a.download = f.name;
     a.title = me.desktop ? "Show in Explorer" : "Download";
     // on the PC a click only shows the file in its folder; nothing is ever run from here
-    if (me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: f.path }))(); };
-    box.append(a);
+    if (me.desktop) a.onclick = e => { e.preventDefault(); reveal(f.path); };
+    row.append(check, a);
+    withMenu(row, (x, y) => artifactMenu(f, x, y));
+    box.append(row);
   }
   if (!list.length) box.append(el("div", "meta", "Files the assistant makes are listed here."));
 }
@@ -797,15 +946,8 @@ function renderState() {
   if (state.chats) renderList();
   const mine = state.tasks.find(x => x.chat === chatId);
   $("send").textContent = mine ? "Stop" : "Send";
-  const tb = $("tasks"); tb.textContent = "";
-  const dl = state.setup && state.setup.download;
-  if (dl && dl.running) tb.append(downloadNode(dl));
-  for (const x of state.tasks) {
-    const d = el("div", "task" + (x.asking ? " asking" : ""), x.title);
-    d.append(el("small", "", x.phase + (x.ahead ? " (" + x.ahead + " in queue)" : "") + (!x.asking && x.tokens ? " · " + x.tokens + " tokens" + (x.speed ? ", " + x.speed.toFixed(1) + "/s" : "") : "")));
-    d.style.cursor = "pointer"; d.onclick = () => open(x.chat); tb.append(d);
-  }
-  if (!tb.children.length) tb.append(el("div", "meta", "Nothing is running."));
+  renderTasks();
+  renderFinished();
   renderArtifacts();
   renderTools();
   if (!$("setup").hidden) renderSetup();
@@ -964,8 +1106,10 @@ function setTheme(t) {
 
 function reset() {
   generation++; state = null; me = null; chatId = ""; rev = 0; chat = null; live = null; pending = []; anon = ""; listKey = "";
-  $("arts").textContent = ""; $("arts").dataset.key = ""; $("project").hidden = true; $("compress").hidden = true;
-  $("msgs").textContent = ""; $("chats").textContent = ""; $("tasks").textContent = ""; renderPending();
+  picked.clear(); $("artbar").hidden = true; $("doneClear").hidden = true;
+  for (const id of ["tasks", "done", "arts"]) { $(id).textContent = ""; $(id).dataset.key = ""; }
+  $("project").hidden = true; $("compress").hidden = true;
+  $("msgs").textContent = ""; $("chats").textContent = ""; renderPending();
 }
 let lastPainters = "[]";
 let polling = false;

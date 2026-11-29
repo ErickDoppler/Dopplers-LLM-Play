@@ -56,6 +56,36 @@ int estimateTokens(const Json& messages) {
     }
     return (int)n;
 }
+// "/image [--portrait|--landscape|--wide|--tall|--square] [--seed N] description"
+// The description goes to the picture generator exactly as written; the chat model never sees it.
+bool isImageCommand(const std::string& text) {
+    return sys::lower(text.substr(0, 6)) == "/image" && (text.size() == 6 || isspace((unsigned char)text[6]));
+}
+bool parseImageCommand(const std::string& text, images::Request& rq, std::string& err) {
+    size_t p = 6;
+    auto word = [&] {
+        while (p < text.size() && isspace((unsigned char)text[p])) p++;
+        size_t e = p;
+        while (e < text.size() && !isspace((unsigned char)text[e])) e++;
+        return text.substr(p, e - p);
+    };
+    auto number = [](const std::string& s) { return !s.empty() && s.size() < 11 && s.find_first_not_of("0123456789") == std::string::npos; };
+    for (std::string w = word(); w.rfind("--", 0) == 0; w = word()) {
+        p += w.size();
+        const std::string o = sys::lower(w.substr(2));
+        if (o == "square" || o == "portrait" || o == "landscape" || o == "wide" || o == "tall") rq.shape = o;
+        else if (o == "seed") {
+            const std::string n = word();
+            if (!number(n)) { err = "--seed needs a number"; return false; }
+            rq.seed = atoll(n.c_str()); p += n.size();
+        } else if (o.empty()) break;                       // "--" ends the options
+        else { err = "unknown option " + w + ". Options: --square --portrait --landscape --wide --tall --seed N"; return false; }
+    }
+    rq.prompt = sys::trim(text.substr(std::min(p, text.size())));
+    if (rq.prompt.empty()) { err = "write the description after /image"; return false; }
+    if (rq.prompt.size() > 4000) { err = "the description is too long (at most 4000 characters)"; return false; }
+    return true;
+}
 Json textPart(const std::string& text) { Json p = Json::object(); p["type"] = "text"; p["text"] = text; return p; }
 Json systemMessage(const std::string& text) { Json m = Json::object(); m["role"] = "system"; m["content"] = text; return m; }
 }
@@ -226,6 +256,14 @@ bool Chats::send(const std::string& owner, const std::string& id, const std::str
     if (anonymous(owner) && c->doc.get("messages").a.size() >= 60) { err = "this anonymous chat is full: reload the page to start a new one"; return false; }
     auto job = std::make_shared<Job>();
     job->user = owner; job->chat = id; job->reasoning = reasoning; job->trusted = trusted && !anonymous(owner);
+    const std::string command = sys::trim(text);
+    const bool direct = isImageCommand(command);
+    if (direct) {
+        images::Request check;
+        if (!files.empty()) { err = "/image makes a new picture from words only: remove the attached files"; return false; }
+        if (!parseImageCommand(command, check, err)) return false;
+        job->direct = command;
+    }
     job->title = c->doc.get("messages").a.empty() && c->doc.str("title") == "New chat" ? titleFrom(text) : c->doc.str("title");
     if (!enqueue(job, err)) return false;
     Json msg = Json::object();
@@ -233,6 +271,7 @@ bool Chats::send(const std::string& owner, const std::string& id, const std::str
     Json fl = Json::array();
     for (auto& f : files) fl.push(f);
     msg["files"] = fl;
+    if (direct) msg["direct"] = true;           // kept out of what the chat model reads
     c->doc["title"] = job->title;
     c->doc["messages"].push(msg);
     save(owner, *c);
@@ -280,7 +319,7 @@ void Chats::stop(const std::string& owner, const std::string& id) {
     std::lock_guard<std::mutex> g(m_);
     for (auto& j : active_) if (j->user == owner && j->chat == id) j->cancel = true;
     for (size_t i = 0; i < queue_.size(); i++)
-        if (queue_[i]->user == owner && queue_[i]->chat == id) { queue_.erase(queue_.begin() + i); break; }
+        if (queue_[i]->user == owner && queue_[i]->chat == id) { queue_[i]->cancel = true; record(queue_[i]); queue_.erase(queue_.begin() + i); break; }
     cv_.notify_all();
 }
 
@@ -389,6 +428,7 @@ void Chats::drop(const std::string& owner) {
         for (size_t i = queue_.size(); i-- > 0;) if (queue_[i]->user == owner) queue_.erase(queue_.begin() + i);
         users_.erase(owner);
         groups_.erase(owner);
+        history_.erase(owner);
     }
     cv_.notify_all();
     sys::removeTree(userDir(owner));
@@ -458,14 +498,17 @@ void Chats::run(const JobPtr& job) {
         std::string err;
         const bool ok = Engine::get().waitReady(job->cancel, err) && summarise(job, false, err);
         if (!ok && !job->cancel) {
+            job->failure = "the chat could not be compressed";
             sys::log("compression failed: " + err);
             std::lock_guard<std::mutex> g(m_);
             if (Chat* c = find(job->user, job->chat)) { c->doc["compressError"] = std::string("the chat could not be compressed"); save(job->user, *c, false); }
         }
     } else if (!job->again.isNull()) redoJob(job);
+    else if (!job->direct.empty()) directJob(job);
     else answerJob(job);
     std::lock_guard<std::mutex> g(m_);
     if (job->trusted && !job->cancel) finished_++;
+    record(job);
     active_.erase(std::remove(active_.begin(), active_.end(), job), active_.end());
     cv_.notify_all();
 }
@@ -500,6 +543,7 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc) {
         const Json& m = all[at];
         const std::string role = m.str("role");
         if (role != "user" && role != "assistant") continue;
+        if (m.boolean("direct", false)) continue;
         if (role == "assistant" && !m.get("trace").a.empty()) {          // with its tool steps, as it happened
             for (auto& t : m.get("trace").a) out.push(t);
             continue;
@@ -572,6 +616,7 @@ bool Chats::summarise(const JobPtr& job, bool keepLast, std::string& err) {
     };
     for (int i = from; i < upto; i++) {
         const Json& m = all[(size_t)i];
+        if (m.boolean("direct", false)) continue;
         const bool user = m.str("role") == "user";
         std::string t = (user ? "USER: " : "ASSISTANT: ") + m.str("text");
         // what the attached text files said has to reach the summary: the model will not see them again
@@ -774,6 +819,7 @@ void Chats::answerJob(const JobPtr& job) {
         // engine messages can hold folder names: anonymous visitors and web users get a plain sentence
         sys::log("answer failed: " + err);
         m["error"] = job->trusted ? err : std::string("the answer failed: try again, or ask the owner of this server");
+        job->failure = m.str("error");
     }
     if (cancelled || job->cancel) m["note"] = "stopped";
     else if (finish == "length") m["note"] = "cut off: the length limit was reached";
@@ -875,9 +921,52 @@ void Chats::redoJob(const JobPtr& job) {
     Json p = Json::object();
     p["type"] = "tool"; p["name"] = "generate_image"; p["title"] = sys::toUtf8(res.title); p["shown"] = sys::toUtf8(res.shown); p["ok"] = res.ok;
     if (!res.image.isNull()) p["image"] = res.image;
+    if (!res.ok) job->failure = sys::toUtf8(res.shown.empty() ? res.title : res.shown);
     Json m = Json::object(), parts = Json::array();
     parts.push(p);
     m["role"] = "assistant"; m["text"] = res.ok ? std::string("The picture was made again.") : std::string();
+    m["parts"] = parts;
+    if (!job->files.a.empty()) m["files"] = job->files;
+    if (job->cancel) m["note"] = "stopped";
+    m["seconds"] = sys::now() - job->started;
+    c->doc["messages"].push(m);
+    save(job->user, *c);
+}
+
+// "/image ...": straight to the picture generator, without loading or asking the chat model.
+void Chats::directJob(const JobPtr& job) {
+    Json doc;
+    { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; job->phase = "preparing"; }
+    std::string imageTool;
+    AgentContext ctx;
+    ctx.owner = job->user; ctx.trusted = job->trusted; ctx.cancel = &job->cancel;
+    ctx.ask = [&](const Ask& a) { return this->ask(job, a); };
+    ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
+    ctx.artifact = [&](const std::string& rel) { std::lock_guard<std::mutex> g(m_); job->files.push(rel); };
+    imageContext(job, doc, ctx, imageTool);
+    images::Request rq;
+    std::string why;
+    ToolResult res;
+    res.ok = false; res.title = "Picture";
+    if (!parseImageCommand(job->direct, rq, why)) res.shown = why;
+    else if (!ctx.imageAllowed(why)) res.shown = why;
+    else {
+        if (agent::chooseTool(ctx, rq.tool, res)) {
+            if (rq.tool == "internal") rq.negative = Settings::get().str("image_negative");
+            res = agent::picture(ctx, rq, rq.prompt);
+        }
+    }
+    std::lock_guard<std::mutex> g(m_);
+    Chat* c = find(job->user, job->chat);
+    if (!c) return;
+    if (!imageTool.empty()) c->doc["imageTool"] = imageTool;
+    Json p = Json::object();
+    p["type"] = "tool"; p["name"] = "generate_image"; p["title"] = sys::toUtf8(res.title); p["shown"] = sys::toUtf8(res.shown); p["ok"] = res.ok;
+    if (!res.image.isNull()) p["image"] = res.image;
+    if (!res.ok) job->failure = sys::toUtf8(res.shown.empty() ? res.title : res.shown);
+    Json m = Json::object(), parts = Json::array();
+    parts.push(p);
+    m["role"] = "assistant"; m["text"] = std::string(); m["direct"] = true;
     m["parts"] = parts;
     if (!job->files.a.empty()) m["files"] = job->files;
     if (job->cancel) m["note"] = "stopped";
