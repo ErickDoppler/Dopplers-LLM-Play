@@ -103,7 +103,7 @@ Dopplers-LLM-Play\
 * Milestone 5 done (2026-11-30): tray behaviour, own icons, version information, package script, release 0.5.0.
   Open: testing on an Intel / AMD laptop; code signing.
 
-## Added after release 0.5.0 (2026-11-30)
+## Release 0.5.1 (2026-11-30)
 * `/image description`: a picture straight from the generator, without the chat model (text to picture only).
 * Finished tasks are listed and can be removed one by one or all at once; running ones can be stopped from the list.
 * Artifacts: menu for each file (show or download, copy, attach, rename, delete) and group actions with checkboxes.
