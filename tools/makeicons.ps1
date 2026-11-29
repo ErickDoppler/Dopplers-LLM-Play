@@ -1,6 +1,6 @@
 # Draws the app's icons and writes them as multi-size .ico files into src\icons.
 #   powershell -ExecutionPolicy Bypass -File tools\makeicons.ps1 [-Preview preview.png]
-# The mark: a "play" triangle sending Doppler waves - close together ahead of it, wide apart behind.
+# The mark: a chat bubble holding a small neural network, with an AI spark.
 param([string]$Preview = "")
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
@@ -34,30 +34,56 @@ function Draw-Icon([int]$s, [string]$badge) {
     $light = New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.PointF 0, 0), (New-Object Drawing.PointF 0, 150), (Color 70 255 255 255), (Color 0 255 255 255)
     $g.FillRectangle($light, 0, 0, 256, 150)
 
-    # the waves: circles whose centres move forward, so they bunch up ahead and spread out behind
+    # the mark: a chat bubble (a model you talk to) holding a small neural network, with the spark used for AI
     $small = $s -le 24
-    if ($small) { $waves = , @(128, 96, 150) } else { $waves = @(150, 66, 190), @(132, 92, 130), @(108, 124, 75) }
-    foreach ($v in $waves) {
-        $cx = $v[0]; $r = $v[1]
-        $pen = New-Object Drawing.Pen (Color $v[2] 190 244 255), $(if ($small) { 17 } else { 9 })
-        $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-        $g.DrawArc($pen, ($cx - $r), (128 - $r), (2 * $r), (2 * $r), -52, 104)        # ahead (right)
-        if (-not $small) { $g.DrawArc($pen, ($cx - $r), (128 - $r), (2 * $r), (2 * $r), 140, 80) }   # behind (left)
-        $pen.Dispose()
+    function P($x, $y) { New-Object Drawing.PointF $x, $y }
+    # four-point star with curved sides
+    function Spark([float]$x, [float]$y, [float]$r) {
+        $p = New-Object Drawing.Drawing2D.GraphicsPath
+        $i = $r * 0.16
+        $p.AddBezier((P $x ($y - $r)), (P ($x + $i) ($y - $i)), (P ($x + $i) ($y - $i)), (P ($x + $r) $y))
+        $p.AddBezier((P ($x + $r) $y), (P ($x + $i) ($y + $i)), (P ($x + $i) ($y + $i)), (P $x ($y + $r)))
+        $p.AddBezier((P $x ($y + $r)), (P ($x - $i) ($y + $i)), (P ($x - $i) ($y + $i)), (P ($x - $r) $y))
+        $p.AddBezier((P ($x - $r) $y), (P ($x - $i) ($y - $i)), (P ($x - $i) ($y - $i)), (P $x ($y - $r)))
+        $p.CloseFigure()
+        return $p
     }
+    if ($small) { $left = 26; $top = 38; $right = 230; $bottom = 188; $r = 44; $tail = (P 58 180), (P 48 232), (P 122 184) }
+    else        { $left = 32; $top = 56; $right = 212; $bottom = 190; $r = 42; $tail = (P 62 182), (P 50 226), (P 112 186) }
+    $bubble = New-Object Drawing.Drawing2D.GraphicsPath
+    $bubble.FillMode = 'Winding'
+    $bubble.AddArc($left, $top, (2 * $r), (2 * $r), 180, 90); $bubble.AddArc(($right - 2 * $r), $top, (2 * $r), (2 * $r), 270, 90)
+    $bubble.AddArc(($right - 2 * $r), ($bottom - 2 * $r), (2 * $r), (2 * $r), 0, 90); $bubble.AddArc($left, ($bottom - 2 * $r), (2 * $r), (2 * $r), 90, 90)
+    $bubble.CloseFigure()
+    $beak = New-Object Drawing.Drawing2D.GraphicsPath
+    $beak.AddPolygon([Drawing.PointF[]]$tail)
+    $shade = New-Object Drawing.SolidBrush (Color 80 10 8 40)
+    $g.TranslateTransform(3, 7); $g.FillPath($shade, $bubble); $g.FillPath($shade, $beak); $g.TranslateTransform(-3, -7)
+    $g.FillPath([Drawing.Brushes]::White, $bubble); $g.FillPath([Drawing.Brushes]::White, $beak)
 
-    # the play triangle with rounded corners
-    $t = if ($small) { [Drawing.PointF[]]@((New-Object Drawing.PointF 62, 58), (New-Object Drawing.PointF 184, 128), (New-Object Drawing.PointF 62, 198)) }
-         else        { [Drawing.PointF[]]@((New-Object Drawing.PointF 82, 76), (New-Object Drawing.PointF 172, 128), (New-Object Drawing.PointF 82, 180)) }
-    $t = [Drawing.PointF[]]$t
-    $join = New-Object Drawing.Pen (Color 90 10 8 40), 30
-    $join.LineJoin = 'Round'
-    $g.TranslateTransform(3, 6); $g.DrawPolygon($join, $t); $g.TranslateTransform(-3, -6)     # shadow
-    $white = New-Object Drawing.Pen ([Drawing.Color]::White), 20
-    $white.LineJoin = 'Round'
-    $g.DrawPolygon($white, $t)
-    $g.FillPolygon([Drawing.Brushes]::White, $t)
+    $ink = Color 255 44 38 120
+    if ($small) {
+        # too small for a network: one large spark in the bubble
+        $star = Spark 128 113 66
+        $g.FillPath((New-Object Drawing.SolidBrush $ink), $star)
+    } else {
+        $layers = @( @(@(64, 100), @(64, 146)), @(@(116, 84), @(116, 123), @(116, 162)), @(@(172, 104), @(172, 144)) )
+        $wire = New-Object Drawing.Pen (Color 255 126 134 200), 5
+        for ($l = 0; $l -lt 2; $l++) { foreach ($a in $layers[$l]) { foreach ($b in $layers[$l + 1]) { $g.DrawLine($wire, [float]$a[0], [float]$a[1], [float]$b[0], [float]$b[1]) } } }
+        $colors = $ink, (Color 255 46 104 240), (Color 255 200 48 160)
+        for ($l = 0; $l -lt 3; $l++) {
+            $dot = New-Object Drawing.SolidBrush $colors[$l]
+            foreach ($a in $layers[$l]) { $g.FillEllipse($dot, ($a[0] - 13), ($a[1] - 13), 26, 26) }
+        }
+        # the spark sits on the corner of the bubble, with a dark rim to set it apart
+        $star = Spark 205 59 46
+        $rim = New-Object Drawing.Pen (Color 255 40 48 140), 12
+        $rim.LineJoin = 'Round'
+        $g.DrawPath($rim, $star)
+        $g.FillPath((New-Object Drawing.SolidBrush (Color 255 150 240 255)), $star)
+    }
     $g.ResetClip()
+
 
     if ($badge) {
         $c = switch ($badge) { "busy" { Color 255 52 214 124 } "ask" { Color 255 255 190 40 } default { Color 255 240 70 70 } }
