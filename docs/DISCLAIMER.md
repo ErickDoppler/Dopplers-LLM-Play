@@ -8,14 +8,16 @@
 > ⚠️ **This app has no content safety mechanisms of its own. It does not filter or check what you ask or what the models
 > produce: it is only a wrapper around the capabilities the models provide, and some of the models it offers have had
 > their refusals removed. The permission questions before actions on your PC do not guarantee safety. Results can be
-> wrong, harmful or illegal. USE IT AT YOUR OWN RISK.**
+> wrong, harmful or illegal.**
 >
-> * ⚠️ **Mind your prompts, to avoid causing damage.**
-> * ⚠️ **Never use this app against other people or organizations.**
-> * ⚠️ **Check what the models produce before you rely on it, and read every command before you allow it.**
-> * ⚠️ **If you open web access, you are responsible for what happens through it.**
-> * ⚠️ **Obey the law and the license of every model and tool you use.**
-> * ⚠️ **The end user alone is responsible for any damage, and for everything created with this app.**
+> ⚠️ $lor{red}{	extsf{	extbf{USE IT AT YOUR OWN RISK.}}}$ ⚠️
+>
+> * ⚠️ $lor{red}{	extsf{	extbf{Mind your prompts, to avoid causing damage.}}}$
+> * ⚠️ $lor{red}{	extsf{	extbf{Never use this app against other people or organizations.}}}$
+> * ⚠️ $lor{red}{	extsf{	extbf{Check what the models produce before you rely on it, and read every command before you allow it.}}}$
+> * ⚠️ $lor{red}{	extsf{	extbf{If you open web access, you are responsible for what happens through it.}}}$
+> * ⚠️ $lor{red}{	extsf{	extbf{Obey the law and the license of every model and tool you use.}}}$
+> * ⚠️ $lor{red}{	extsf{	extbf{The end user alone is responsible for any damage, and for everything created with this app.}}}$
 >
 > **Sources of code, models, tools and services:**
 > [ggml-org](https://github.com/ggml-org) (llama.cpp, ggml, model files) ·
