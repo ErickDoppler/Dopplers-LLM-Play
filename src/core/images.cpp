@@ -74,7 +74,9 @@ std::string bakeryFlag() { return sys::join(sys::dataDir(), "bakery_job.txt"); }
 bool isBakery(const std::string& exe) { return !exe.empty() && exe == Settings::get().str("bakery_path"); }
 void removeBakeryMark(const std::string& exe) {
     const std::string mark = exe.substr(0, exe.find_last_of("\\/")) + "\\crash_guard.txt";
-    if (sys::exists(mark) && sys::removeFile(mark)) sys::log("Bakery job stopped by this app: its crash mark was removed");
+    std::string text;
+    if (!sys::readFile(mark, text) || text.find("\ncrashed") != std::string::npos) return;      // it crashed by itself
+    if (sys::removeFile(mark)) sys::log("Bakery job stopped by this app: its crash mark was removed");
 }
 
 // Runs a program, hands its output over as it comes, watches its graphics use.
