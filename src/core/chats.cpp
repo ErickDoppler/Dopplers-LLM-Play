@@ -78,10 +78,19 @@ bool parseImageCommand(const std::string& text, images::Request& rq, std::string
             const std::string n = word();
             if (!number(n)) { err = "--seed needs a number"; return false; }
             rq.seed = atoll(n.c_str()); p += n.size();
+        } else if (o == "size") {
+            const std::string n = word();
+            const images::Wishes size = images::wishes("size " + n);
+            if (!size.sizes) { err = "--size needs width x height, for example --size 320x320"; return false; }
+            rq.width = size.width; rq.height = size.height; p += n.size();
         } else if (o.empty()) break;                       // "--" ends the options
-        else { err = "unknown option " + w + ". Options: --square --portrait --landscape --wide --tall --seed N"; return false; }
+        else { err = "unknown option " + w + ". Options: --square --portrait --landscape --wide --tall --size WxH --seed N"; return false; }
     }
-    rq.prompt = sys::trim(text.substr(std::min(p, text.size())));
+    // a size, "negative prompt: ..." and "pre prompt: ..." are taken out of the words and used as such
+    const images::Wishes said = images::wishes(text.substr(std::min(p, text.size())));
+    if (said.sizes && !rq.width) { rq.width = said.width; rq.height = said.height; }
+    rq.avoid = said.avoid; rq.pre = said.pre;
+    rq.prompt = said.rest;
     if (rq.prompt.empty()) { err = "write the description after /image"; return false; }
     if (rq.prompt.size() > 4000) { err = "the description is too long (at most 4000 characters)"; return false; }
     return true;
@@ -920,8 +929,7 @@ void Chats::redoJob(const JobPtr& job) {
     images::Request rq;
     rq.tool = job->againTool; rq.model = job->againModel; rq.prompt = meta.str("prompt"); rq.shape = meta.str("shape", "square");
     rq.seed = (long long)meta.num("seed", -1); rq.strength = meta.integer("strength", 60);
-    rq.negative = meta.str("negative");
-    if (rq.negative.empty() && rq.tool == "internal") rq.negative = Settings::get().str("image_negative");
+    rq.avoid = meta.str("avoid"); rq.pre = meta.str("pre"); rq.width = meta.integer("width", 0); rq.height = meta.integer("height", 0);
     const std::string source = meta.str("source");
     if (!source.empty() && source.find("..") == std::string::npos) rq.source = sys::join(userDir(job->user), source);
     ToolResult res;
@@ -965,7 +973,6 @@ void Chats::directJob(const JobPtr& job) {
     else if (!ctx.imageAllowed(why)) res.shown = why;
     else {
         if (agent::chooseTool(ctx, rq.tool, res)) {
-            if (rq.tool == "internal") rq.negative = Settings::get().str("image_negative");
             res = agent::picture(ctx, rq, rq.prompt);
         }
     }

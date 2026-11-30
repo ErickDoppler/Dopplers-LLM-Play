@@ -197,10 +197,12 @@ images::Result runInternal(const images::Request& rq, const std::atomic<bool>& c
         if (!pictureTo(rq.source, w, h, "", 0, 0)) { res.error = "the source picture cannot be read"; return res; }
         double best = 1e9;                                     // the trained size closest to the picture's shape
         for (auto& s : kSizes) { const double d = std::fabs(std::log((double)s.w / s.h) - std::log((double)w / h)); if (d < best) { best = d; res.width = s.w; res.height = s.h; } }
+        if (rq.genWidth) { res.width = rq.genWidth; res.height = rq.genHeight; }
         source = rq.output + ".source.png";
         if (!pictureTo(rq.source, w, h, source, res.width, res.height)) { res.error = "the source picture cannot be prepared"; return res; }
     }
     if (!res.width) { res.width = res.height = 1024; }
+    if (rq.genWidth) { res.width = rq.genWidth; res.height = rq.genHeight; }
     res.seed = rq.seed >= 0 ? rq.seed : (long long)(strtoull(sys::randomHex(4).c_str(), nullptr, 16) & 0x7FFFFFFF);
 
     int steps = std::max(1, std::min(150, st.num("image_steps")));
@@ -224,6 +226,8 @@ images::Result runInternal(const images::Request& rq, const std::atomic<bool>& c
     std::vector<std::string> order;
     if (want == "cuda" || want == "vulkan" || want == "cpu") order = {want};
     else order = {"cuda", "vulkan", "cpu"};
+    // what the user wants left out comes first: the earlier words weigh more
+    res.negative = rq.avoid + (rq.avoid.empty() || st.str("image_negative").empty() ? "" : ", ") + st.str("image_negative");
     res.logFile = newLog("builtin");
     append(res.logFile, header("Dopplers LLM Play - built-in image generator"));
     const unsigned long long cardMemory = gpumon::mainAdapterMemory();
@@ -253,7 +257,7 @@ images::Result runInternal(const images::Request& rq, const std::atomic<bool>& c
             if (device.empty()) { append(res.logFile, "no " + backend + " device: skipped\n"); if (order.size() == 1) res.error = "no " + backend + " graphics device was found"; continue; }
         }
         std::string args = "-M img_gen -m " + quote(model) + (vae.empty() ? "" : " --vae " + quote(vae)) +
-                           " -p " + quote(prompt) + " -n " + quote(oneLine(rq.negative)) +
+                           " -p " + quote(prompt) + " -n " + quote(oneLine(res.negative)) +
                            " -W " + std::to_string(res.width) + " -H " + std::to_string(res.height) +
                            " --steps " + std::to_string(steps) + " --cfg-scale " + std::to_string(cfg) +
                            " --sampling-method " + quote(sampler) + " --scheduler " + quote(scheduler) +
@@ -306,10 +310,12 @@ images::Result runBakery(const images::Request& rq, const std::atomic<bool>& can
     res.model = "Bakery"; res.backend = "bakery";
     res.width = res.height = 1024;
     for (auto& s : kSizes) if (rq.shape == s.shape) { res.width = s.w; res.height = s.h; }
+    if (rq.genWidth) { res.width = rq.genWidth; res.height = rq.genHeight; }
     res.seed = rq.seed >= 0 ? rq.seed : (long long)(strtoull(sys::randomHex(4).c_str(), nullptr, 16) & 0x7FFFFFFF);
     std::string args = "image --prompt " + quote(oneLine(rq.prompt)) + " --width " + std::to_string(res.width) + " --height " + std::to_string(res.height) +
                        " --seed " + std::to_string(res.seed) + " --out " + quote(rq.output);
-    if (!rq.negative.empty()) args += " --negative " + quote(oneLine(rq.negative));
+    res.negative = rq.avoid;
+    if (!rq.avoid.empty()) args += " --negative " + quote(oneLine(rq.avoid));
     if (!rq.source.empty()) { char s[32]; snprintf(s, sizeof s, "%.2f", std::max(5, std::min(100, rq.strength)) / 100.0); args += " --init_image " + quote(rq.source) + " --denoise " + s; }
     {                                                    // the Krea settings; what is empty stays Bakery's own
         Settings& st = Settings::get();
@@ -318,7 +324,10 @@ images::Result runBakery(const images::Request& rq, const std::atomic<bool>& can
         add("--model", st.str("krea_model"));
         if (!st.str("krea_lora").empty()) { add("--lora", st.str("krea_lora")); add("--lora_strength", st.str("krea_lora_strength")); }
         if (st.num("krea_steps") > 0) add("--steps", st.str("krea_steps"));
-        if (atof(st.str("krea_cfg").c_str()) > 0) add("--cfg", st.str("krea_cfg"));
+        // Krea reads a negative prompt only with guidance above 1: raised when something is to be left out
+        const double cfg = atof(st.str("krea_cfg").c_str());
+        if (!rq.avoid.empty() && cfg <= 1) add("--cfg", "2");
+        else if (cfg > 0) add("--cfg", st.str("krea_cfg"));
         add("--sampler", st.str("krea_sampler"));
         add("--scheduler", st.str("krea_scheduler"));
     }
@@ -419,6 +428,129 @@ void forgetStoppedBakery() {
     sys::removeFile(bakeryFlag());
 }
 
+// ---------------- what the user asked for in so many words: a size, what to leave out, words to put in front
+namespace {
+// "no door knobs, without weapons." -> "door knobs, weapons": a negative prompt lists the things themselves
+std::string tidyAvoid(const std::string& s) {
+    std::string out, item;
+    auto flush = [&] {
+        std::string t = sys::trim(item);
+        item.clear();
+        for (bool again = true; again;) {
+            again = false;
+            for (const char* w : {"and ", "no ", "not ", "without "})
+                if (sys::lower(t.substr(0, strlen(w))) == w) { t = sys::trim(t.substr(strlen(w))); again = true; }
+        }
+        while (!t.empty() && (t.back() == '.' || t.back() == '!')) t.pop_back();
+        if (!t.empty()) out += (out.empty() ? "" : ", ") + t;
+    };
+    for (char c : s) if (c == ',' || c == ';' || c == '\n') flush(); else item += c;
+    flush();
+    return out;
+}
+// what is left after cutting pieces out: no doubled or hanging commas and blanks
+std::string tidyRest(const std::string& s) {
+    std::string o;
+    for (char c : s) {
+        if (isspace((unsigned char)c)) { if (!o.empty() && o.back() != ' ') o += ' '; continue; }
+        if (c == ',' || c == ';') {
+            while (!o.empty() && o.back() == ' ') o.pop_back();
+            if (o.empty() || o.back() == ',' || o.back() == ';') continue;
+        }
+        o += c;
+    }
+    while (!o.empty() && (o.back() == ' ' || o.back() == ',' || o.back() == ';')) o.pop_back();
+    return o;
+}
+}
+
+Wishes wishes(const std::string& text) {
+    Wishes w;
+    const std::string low = sys::lower(text);          // ASCII only changes, so positions stay the same
+    std::vector<std::pair<size_t, size_t>> cut;        // pieces taken out of the description
+    auto letter = [&](size_t i) { return i < low.size() && isalnum((unsigned char)low[i]); };
+
+    // sizes: "320x320", "320 by 320", "size 1920 x 1080 px"
+    for (size_t i = 0; i < low.size();) {
+        if (!isdigit((unsigned char)low[i]) || (i && (letter(i - 1) || low[i - 1] == '.'))) { i++; continue; }
+        size_t p = i;
+        auto number = [&](int& v) { size_t d = 0; v = 0; while (p < low.size() && isdigit((unsigned char)low[p]) && d < 6) { v = v * 10 + (low[p] - '0'); p++; d++; } return d > 0 && d < 6; };
+        auto blanks = [&] { while (p < low.size() && low[p] == ' ') p++; };
+        auto word = [&](const char* s) { if (low.compare(p, strlen(s), s) != 0) return false; p += strlen(s); return true; };
+        int a = 0, b = 0;
+        if (!number(a)) { i = p + 1; continue; }
+        blanks(); word("px"); blanks();
+        if (!(word("x") || word("\xc3\x97") || word("*") || word("by "))) { i = std::max(p, i + 1); continue; }
+        blanks();
+        if (!number(b)) { i = std::max(p, i + 1); continue; }
+        size_t end = p;
+        blanks();
+        const bool unit = word("pixels") || word("pixel") || word("px");
+        if (unit) end = p;
+        // a lead such as "size", "resolution:" or "dimensions of"
+        size_t from = i;
+        bool lead = false;
+        for (const char* s : {"image size", "picture size", "size", "resolution", "dimensions"}) {
+            size_t q = i;
+            while (q && (low[q - 1] == ' ' || low[q - 1] == ':' || low[q - 1] == '=')) q--;
+            if (q >= 3 && low.compare(q - 3, 3, " of") == 0) q -= 3;
+            const size_t n = strlen(s);
+            if (q >= n && low.compare(q - n, n, s) == 0 && (q == n || !letter(q - n - 1))) { from = q - n; lead = true; break; }
+        }
+        if (a >= 16 && b >= 16 && a <= 4096 && b <= 4096 && !letter(end) && (lead || unit || (a >= 64 && b >= 64))) {
+            w.sizes++; w.width = a; w.height = b;
+            cut.push_back({from, end});
+        }
+        i = end;
+    }
+
+    // "negative prompt: ...", "pre prompt: ..." up to the line's end, a semicolon, the other label or a size
+    struct Label { size_t at, text; bool negative; };
+    std::vector<Label> labels;
+    for (auto& l : {std::pair<const char*, bool>{"negative prompt", true}, {"negative-prompt", true}, {"negative", true},
+                    {"pre prompt", false}, {"pre-prompt", false}, {"preprompt", false}, {"pre_prompt", false}}) {
+        for (size_t at = low.find(l.first); at != std::string::npos; at = low.find(l.first, at + 1)) {
+            if (at && letter(at - 1)) continue;
+            size_t p = at + strlen(l.first);
+            while (p < low.size() && low[p] == ' ') p++;
+            if (p >= low.size() || (low[p] != ':' && low[p] != '=')) continue;
+            labels.push_back({at, p + 1, l.second});
+        }
+    }
+    for (auto& l : labels) {
+        size_t end = low.size();
+        for (char stop : {'\n', ';'}) end = std::min(end, low.find(stop, l.text) == std::string::npos ? low.size() : low.find(stop, l.text));
+        for (auto& other : labels) if (other.at >= l.text) end = std::min(end, other.at);
+        for (auto& c : cut) if (c.first >= l.text) end = std::min(end, c.first);
+        const std::string value = text.substr(l.text, end - l.text);
+        if (l.negative) { const std::string t = tidyAvoid(value); if (!t.empty()) w.avoid += (w.avoid.empty() ? "" : ", ") + t; }
+        else w.pre = tidyRest(value);
+        cut.push_back({l.at, end});
+    }
+
+    std::sort(cut.begin(), cut.end());
+    std::string rest;
+    size_t done = 0;
+    for (auto& c : cut) {
+        if (c.first > done) rest += text.substr(done, c.first - done) + " ";
+        done = std::max(done, c.second);
+    }
+    if (done < text.size()) rest += text.substr(done);
+    w.rest = tidyRest(rest);
+    return w;
+}
+
+std::string avoidList(const std::string& asked) { return tidyAvoid(asked); }
+
+// The size to generate at for an asked size: the same shape (up to 3 : 1), about a million pixels or more, in steps
+// the generators accept. The result is then cut and scaled to exactly the asked size.
+void generationSize(int width, int height, int& gw, int& gh) {
+    const double ratio = std::max(1.0 / 3, std::min(3.0, (double)width / height));
+    const double area = std::max(1024.0 * 1024.0, std::min(1536.0 * 1536.0, (double)width * height));
+    gw = std::max(64, (int)std::lround(std::sqrt(area * ratio) / 64) * 64);
+    gh = std::max(64, (int)std::lround(std::sqrt(area / ratio) / 64) * 64);
+}
+
 Result generate(const Request& r, const std::atomic<bool>& cancel, const std::function<void(const std::string&)>& progress) {
     std::unique_lock<std::mutex> one(g_one, std::try_to_lock);
     while (!one.owns_lock()) {
@@ -429,7 +561,23 @@ Result generate(const Request& r, const std::atomic<bool>& cancel, const std::fu
     }
     Engine::Loan loan;
     if (!makeRoom(loan, cancel, progress)) { Result x; x.error = "stopped"; return x; }
-    return r.tool == "bakery" ? runBakery(r, cancel, progress) : runInternal(r, cancel, progress);
+    Request q = r;
+    if (!q.pre.empty()) q.prompt = q.pre + ", " + q.prompt;
+    if (q.width > 0 || q.height > 0) {
+        q.width = std::max(16, std::min(4096, q.width > 0 ? q.width : q.height));
+        q.height = std::max(16, std::min(4096, q.height > 0 ? q.height : q.width));
+        generationSize(q.width, q.height, q.genWidth, q.genHeight);
+    }
+    Result x = q.tool == "bakery" ? runBakery(q, cancel, progress) : runInternal(q, cancel, progress);
+    if (x.ok && q.width > 0) {                        // exactly the asked size
+        const std::string made = q.output + ".made.png";
+        int w = 0, h = 0;
+        if (!MoveFileExW(sys::widen(q.output).c_str(), sys::widen(made).c_str(), MOVEFILE_REPLACE_EXISTING) ||
+            !pictureTo(made, w, h, q.output, q.width, q.height)) { x.ok = false; x.error = "the picture cannot be brought to the asked size"; }
+        else { x.width = q.width; x.height = q.height; }
+        sys::removeFile(made);
+    }
+    return x;
 }
 
 std::string quoteArg(const std::string& s) { return quote(s); }
@@ -500,7 +648,7 @@ bool startTest(std::string& err) {
     g_testCancel = false;
     g_testThread = std::thread([] {
         Request r;
-        r.tool = "internal"; r.prompt = "a red apple on a wooden table, soft window light, sharp focus"; r.negative = "blurry, text";
+        r.tool = "internal"; r.prompt = "a red apple on a wooden table, soft window light, sharp focus"; r.avoid = "text";
         r.output = sys::join(sys::dataDir(), "logs\\image-test.png");
         const Result x = generate(r, g_testCancel, [](const std::string& s) { std::lock_guard<std::mutex> g2(g_testMutex); g_test.stage = s; });
         std::lock_guard<std::mutex> g2(g_testMutex);

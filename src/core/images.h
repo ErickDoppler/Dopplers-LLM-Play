@@ -13,7 +13,11 @@ namespace images {
 
 struct Request {
     std::string tool;                    // "internal" or "bakery"
-    std::string prompt, negative;
+    std::string prompt;
+    std::string avoid;                   // what the user wants left out, as a comma list
+    std::string pre;                     // the user's words put in front of the prompt, unchanged
+    int width = 0, height = 0;           // the exact size asked for; 0: by the shape
+    int genWidth = 0, genHeight = 0;     // set by generate(): the size the generator works at
     std::string shape = "square";        // square, portrait, landscape, wide, tall
     std::string source;                  // full path of a picture to change, "" to make a new one
     int strength = 60;                   // how much of the source may change, percent
@@ -26,8 +30,15 @@ struct Result {
     std::string error, backend, model, logFile, gpuNote;
     long long seed = 0;
     int width = 0, height = 0;
+    std::string negative;                // the negative prompt that was used
     double seconds = 0;
 };
+
+// what a text asks for in so many words
+struct Wishes { int sizes = 0, width = 0, height = 0; std::string avoid, pre, rest; };
+Wishes wishes(const std::string& text);
+std::string avoidList(const std::string& asked);     // "no hats, no cats." -> "hats, cats"
+void generationSize(int width, int height, int& gw, int& gh);
 
 bool internalReady(std::string* why = nullptr);
 // removes the crash mark of a Bakery job that was running when the app ended

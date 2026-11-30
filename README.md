@@ -131,7 +131,7 @@ the **Compress** button). You still see the whole chat. A summary loses detail, 
 ## Pictures
 **`/image your description`** sends your words to the picture generator exactly as written: the chat model is not used
 and never sees the message. Options before the description: `--portrait`, `--landscape`, `--wide`, `--tall`,
-`--square`, `--seed N`. It makes new pictures from words only.
+`--square`, `--size 320x320`, `--seed N`. It makes new pictures from words only.
 
 Ask for a picture in the chat, or attach one and ask for a change. Two generators:
 
@@ -143,6 +143,10 @@ Ask for a picture in the chat, or attach one and ask for a change. Two generator
   Diffusion generator off. The button under a picture makes it again with the other generator or another model.
   Its own Krea settings (where it runs, model, LoRA, steps, guidance, sampler, schedule) are on the same page. With the
   built-in generator off, its settings, image LoRAs and downloads are hidden.
+
+**Exact wishes.** A size ("320 by 320"), "negative prompt: ..." and "pre prompt: ..." are used as you write them, also
+after `/image`. The picture is generated large and then cut and scaled to the exact size (16 to 4096 pixels). With Krea,
+a negative prompt raises the guidance to 2, which takes about twice as long.
 
 The chat model rewrites your description into a better prompt (can be switched off); sizes are limited to those SDXL was
 trained on, with a standard list of things to avoid. When the card is too small for both, the chat model is unloaded while

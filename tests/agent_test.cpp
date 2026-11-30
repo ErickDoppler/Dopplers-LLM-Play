@@ -2,6 +2,7 @@
 //   agent_test <empty work folder> [url of any small page on this PC] [--online]
 // Build: cmake --build build --target agent_test
 #include "core/agent.h"
+#include "core/images.h"
 #include "core/webget.h"
 #include "util/sys.h"
 #include <winsock2.h>
@@ -171,6 +172,24 @@ int wmain(int argc, wchar_t** argv) {
         yes(); r = run("web_search", "{\"query\":\"ninja build system releases\"}");
         check(r.ok, "live web search returns results");
         printf("%.900s\n", r.text.c_str());
+    }
+    {   // what a picture request asks for in so many words
+        images::Wishes w = images::wishes("large icon image with a 3D extruded gear, size 320 by 320, negative prompt: no door knobs, no weapons, no mag pouches");
+        check(w.sizes == 1 && w.width == 320 && w.height == 320, "size as '320 by 320'");
+        check(w.avoid == "door knobs, weapons, mag pouches", "negative prompt without the 'no'");
+        check(w.rest == "large icon image with a 3D extruded gear", "the rest is the description: " + w.rest);
+        w = images::wishes("pre prompt: flat vector, thick outline; a cat, 1920x1080px, negative: text and watermark.");
+        check(w.pre == "flat vector, thick outline" && w.width == 1920 && w.height == 1080, "pre-prompt and 1920x1080px");
+        check(w.avoid == "text and watermark" && w.rest == "a cat", "negative at the end: '" + w.avoid + "' / " + w.rest);
+        w = images::wishes("negative prompt: blur, noise, size 64x64");
+        check(w.avoid == "blur, noise" && w.width == 64, "a size ends the negative prompt: " + w.avoid);
+        w = images::wishes("a 4x4 truck beside a 2 by 4 plank, a negative space design");
+        check(!w.sizes && w.avoid.empty() && w.rest == "a 4x4 truck beside a 2 by 4 plank, a negative space design", "ordinary words stay");
+        w = images::wishes("one picture 512x512 and another 800 x 600");
+        check(w.sizes == 2, "two sizes are noticed");
+        int gw = 0, gh = 0;
+        images::generationSize(320, 320, gw, gh); check(gw == 1024 && gh == 1024, "a small icon is generated large");
+        images::generationSize(1920, 1080, gw, gh); check(gw % 64 == 0 && gh % 64 == 0 && gw > gh && gw >= 1536, "a wide size keeps its shape");
     }
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

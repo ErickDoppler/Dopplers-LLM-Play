@@ -369,13 +369,19 @@ ToolResult makePicture(AgentContext& c, const Json& a) {
         if (c.lastPicture.empty()) return failed("Picture", "there is no picture in this chat to change: ask the user to attach one");
         rq.source = c.lastPicture;
     }
+    // the user's own words about size, things to leave out and pre-prompt count exactly; else what the model passed
+    const images::Wishes said = images::wishes(c.userText), meant = images::wishes(request);
+    const bool one = said.sizes == 1;
+    rq.width = one ? said.width : a.integer("width", meant.width);
+    rq.height = one ? said.height : a.integer("height", meant.height);
+    rq.avoid = !said.avoid.empty() ? said.avoid : images::avoidList(a.str("negative").empty() ? meant.avoid : a.str("negative"));
+    rq.pre = !said.pre.empty() ? said.pre : sys::trim(a.str("pre_prompt").empty() ? meant.pre : a.str("pre_prompt"));
     const bool enhance = Settings::get().str("image_enhance") != "off";
     const std::string asked = c.userText.empty() ? request : c.userText;
     if (enhance) {
         c.progress("improving the description");
-        rq.prompt = improve(c, tool, request);
-    } else rq.prompt = asked;                    // the user's own words, unchanged
-    if (tool == "internal") rq.negative = Settings::get().str("image_negative");
+        rq.prompt = improve(c, tool, meant.rest.empty() ? request : meant.rest);
+    } else rq.prompt = said.rest.empty() ? asked : said.rest;      // the user's own words, unchanged
     return agent::picture(c, rq, asked);
 }
 
@@ -406,8 +412,13 @@ Json toolList(bool trusted, bool anonymous) {
     t.push(tool("save_artifact", "Save a text file the user can open or download: a document, table, script, web page and so on. "
                 "Use it when the user wants a file.", {{"name", "File name with extension, for example report.md"}, {"content", "The whole content of the file"}}, 2));
     if (images::internalReady() || images::bakeryReady())
-        t.push(tool("generate_image", "Make a picture from a description, or change the newest picture of this chat. Use it whenever the user wants a picture, drawing, photo or image.",
-                    {{"description", "What the picture shows, in detail, with everything the user asked for"}, {"shape", "square, portrait, landscape, wide or tall"},
+        t.push(tool("generate_image", "Make a picture from a description, or change the newest picture of this chat. Use it whenever the user wants a picture, drawing, photo or image. "
+                    "When the user names a size, things to leave out or a pre-prompt, pass them in width, height, negative and pre_prompt exactly as given.",
+                    {{"description", "What the picture shows, in detail, with everything the user asked for. No sizes and nothing that should be left out"},
+                     {"shape", "square, portrait, landscape, wide or tall: only when no exact size is asked"},
+                     {"width", "int:Exact width in pixels, only when the user asks for a size"}, {"height", "int:Exact height in pixels, only when the user asks for a size"},
+                     {"negative", "What the user wants left out, as a comma list of the things themselves, without the word no"},
+                     {"pre_prompt", "Words the user gave as a pre-prompt, copied unchanged"},
                      {"change_last_picture", "bool:Start from the newest picture of the chat and change it"}, {"strength", "int:How much of that picture may change, 20 to 90 percent"}}, 1));
     media::addTools(t, trusted, anonymous);
     if (!trusted) return t;
@@ -469,12 +480,16 @@ ToolResult picture(AgentContext& c, images::Request rq, const std::string& asked
     if (c.imageCounted) c.imageCounted();
     char info[200];
     snprintf(info, sizeof info, "%d x %d, seed %lld, %.0f seconds", r.width, r.height, r.seed, r.seconds);
-    std::string shown = "Asked: " + asked + "\nPrompt used: " + rq.prompt + (rq.negative.empty() ? "" : "\nAvoided: " + rq.negative) + "\n" + info;
+    std::string made = info;
+    if (rq.width > 0 || rq.height > 0) made += " (generated larger and scaled to the asked size)";
+    std::string shown = "Asked: " + asked + (rq.pre.empty() ? "" : "\nPre-prompt: " + rq.pre) + "\nPrompt used: " + rq.prompt +
+                        (r.negative.empty() ? "" : "\nAvoided: " + r.negative) + "\n" + made;
     if (c.trusted) shown += " on " + r.backend + (r.gpuNote.empty() ? "" : "\n" + r.gpuNote) + "\nLog: " + r.logFile;
     ToolResult x = good("Picture made with " + label, "The picture was made and the user sees it now (you cannot see it). "
                         "Say in one short sentence that it is ready.", shown);
     Json m = Json::object();
-    m["file"] = "artifacts/" + name; m["tool"] = rq.tool; m["model"] = rq.model; m["prompt"] = rq.prompt; m["negative"] = rq.negative;
+    m["file"] = "artifacts/" + name; m["tool"] = rq.tool; m["model"] = rq.model; m["prompt"] = rq.prompt; m["avoid"] = rq.avoid; m["pre"] = rq.pre;
+    m["width"] = rq.width; m["height"] = rq.height;
     m["asked"] = asked; m["shape"] = rq.shape; m["seed"] = (double)r.seed; m["strength"] = rq.strength;
     if (!rq.source.empty()) m["source"] = rq.source.substr(sys::join(sys::outputDir(), owner).size() + 1);
     x.image = m;
