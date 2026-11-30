@@ -131,6 +131,6 @@ Dopplers-LLM-Play\
 * Phones: the app is exactly the size of the visible page, fields use 16 px text so the browser does not zoom on focus,
   and "#size" after the address shows what the phone reports.
 
-## After release 0.5.4 (2026-11-30)
+## Release 0.5.5 (2026-11-30)
 * Fixed: on phones the dimming layer lay over the side panels (since 0.5.4), so nothing in them could be tapped.
 * "+ New chat" always makes a new chat; the menu dots are visible on touch screens.
