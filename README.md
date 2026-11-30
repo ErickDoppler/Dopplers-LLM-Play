@@ -16,14 +16,17 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > their refusals removed. The permission questions before actions on your PC do not guarantee safety. Results can be
 > wrong, harmful or illegal.**
 >
-> ⚠️ $lor{red}{	extsf{	extbf{USE IT AT YOUR OWN RISK.}}}$ ⚠️
+> ⚠️ $\color{red}{\textsf{\textbf{USE IT AT YOUR OWN RISK.}}}$ ⚠️
 >
-> * ⚠️ $lor{red}{	extsf{	extbf{Mind your prompts, to avoid causing damage.}}}$
-> * ⚠️ $lor{red}{	extsf{	extbf{Never use this app against other people or organizations.}}}$
-> * ⚠️ $lor{red}{	extsf{	extbf{Check what the models produce before you rely on it, and read every command before you allow it.}}}$
-> * ⚠️ $lor{red}{	extsf{	extbf{If you open web access, you are responsible for what happens through it.}}}$
-> * ⚠️ $lor{red}{	extsf{	extbf{Obey the law and the license of every model and tool you use.}}}$
-> * ⚠️ $lor{red}{	extsf{	extbf{The end user alone is responsible for any damage, and for everything created with this app.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{Mind your prompts, to avoid causing damage.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{Never use this app against other people or organizations.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{Check results before relying on them.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{Read every command before you allow it.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{With web access open, you answer for its use.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{Obey the law and all model and tool licenses.}}}$
+> * ⚠️ $\color{red}{\textsf{\textbf{The end user alone is to blame for any damage.}}}$
+>
+> **The end user alone is responsible for any damage, and for everything created with this app.**
 >
 > **Sources of code, models, tools and services:**
 > [ggml-org](https://github.com/ggml-org) (llama.cpp, ggml, model files) ·
