@@ -140,6 +140,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #menu button:hover{background:var(--line)}
 #menu .head{padding:4px 12px;color:var(--dim);font-size:12px}
+.note{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:90vw;overflow-wrap:anywhere;background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:8px 14px;z-index:30}
 #shade{display:none}
 @media (max-width:760px){
  aside{position:fixed;top:0;bottom:0;z-index:5;box-shadow:0 0 30px #000;width:min(82vw,320px)!important}
@@ -601,6 +602,28 @@ function pictureNode(p, message, part) {
   return box;
 }
 const fileUrl = f => "/file/" + f.split("/").map(encodeURIComponent).join("/") + (anon ? "?a=" + anon : "");
+
+// In a browser the page fetches the file itself and hands it over to be saved. A browser's separate download may refuse
+// what the page can read: a self-signed certificate that was accepted for this page, or a request without the sign-in.
+async function download(url, name) {
+  const note = el("div", "note", "Downloading " + name + "...");
+  document.body.append(note);
+  try {
+    const r = await fetch(url, { headers: headers(), cache: "no-store" });
+    if (!r.ok) throw new Error(r.status === 404 ? name + " is not there any more" : r.status === 401 ? "please log in again" : "the server answered " + r.status);
+    const a = el("a"), held = URL.createObjectURL(new Blob([await r.blob()], { type: "application/octet-stream" }));
+    a.href = held; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(held), 120000);
+  } catch (e) { note.remove(); await tell("The download failed: " + e.message); }
+  finally { note.remove(); }
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a[download]");
+  // on the PC a click shows the file in its folder instead (and has already taken the click)
+  if (!a || e.defaultPrevented || !(a.getAttribute("href") || "").startsWith("/file/")) return;
+  e.preventDefault();
+  download(a.getAttribute("href"), a.getAttribute("download"));
+});
 
 // one piece of an answer: text, or a step the assistant took
 function partNode(p, message, part) {
