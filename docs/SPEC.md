@@ -122,3 +122,4 @@ Dopplers-LLM-Play\
   generator can be switched off.
 * Fixed: in a browser, saving a file no longer depends on the browser's separate download, which can refuse a
   self-signed certificate.
+* Krea settings on the Images page; with the built-in generator off its settings, image LoRAs and downloads are hidden.

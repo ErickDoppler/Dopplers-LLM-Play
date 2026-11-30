@@ -132,6 +132,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .dlg h4{margin:16px 0 4px}
 .pack{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .pack small{color:var(--dim);display:block}
+.pack[hidden]{display:none}
 .field{display:flex;gap:10px;align-items:center;margin:8px 0}
 .field label{width:120px;color:var(--dim);flex:none}
 .field select,.field input{flex:1;min-width:0}
@@ -266,28 +267,45 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <div id="imgstate" class="meta" style="display:block"></div>
   <div class="field"><label>Generator</label><select id="image_tool">
    <option value="bakery">Bakery (Krea 2), when it is set up</option><option value="internal">The built-in one (Stable Diffusion)</option><option value="ask">Ask once in each chat</option></select></div>
-  <h4>Built-in generator</h4>
-  <div class="field"><label>Use it</label><select id="image_internal">
-   <option value="on">On</option><option value="off">Off: no Stable Diffusion pictures</option></select></div>
-  <div class="field"><label>Image model</label><input id="image_model" placeholder="Empty = MODEL\SD\sd_xl_base_1.0.safetensors" spellcheck="false"><button type="button" id="imageBrowse">Browse...</button></div>
-  <div class="field"><label>VAE</label><input id="image_vae" placeholder="Empty = MODEL\SD\sdxl_vae.safetensors" spellcheck="false"><button type="button" id="vaeBrowse">Browse...</button></div>
-  <div class="right"><button id="imageTest">Test</button></div>
-  <div id="imgtest"></div>
-  <div class="field"><label>Run on</label><select id="image_backend">
-   <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
-   <option value="vulkan">Vulkan (NVIDIA, AMD, Intel graphics)</option><option value="cpu">Processor only (very slow)</option></select></div>
   <div class="field"><label>Better prompts</label><select id="image_enhance">
    <option value="on">The chat model improves the description</option><option value="off">Use my words unchanged</option></select></div>
-  <div class="field"><label>Avoid</label><input id="image_negative" spellcheck="false"></div>
-  <div class="field"><label>Steps</label><input id="image_steps" type="number" min="1" max="150"></div>
-  <div class="field"><label>Guidance</label><input id="image_cfg" type="number" min="1" max="30" step="0.5"></div>
-  <div class="field"><label>Sampler</label><select id="image_sampler"><option>dpm++2m</option><option>dpm++2mv2</option><option>dpm++2s_a</option><option>euler</option><option>euler_a</option><option>heun</option><option>dpm2</option><option>er_sde</option><option>lcm</option></select></div>
-  <div class="field"><label>Schedule</label><select id="image_scheduler"><option>karras</option><option>discrete</option><option>exponential</option><option>ays</option><option>gits</option><option>simple</option></select></div>
-  <div class="meta" style="display:block">Turbo, Lightning and LCM models or adapters switch to their own few steps by themselves.</div>
+
+  <div id="krea">
+   <h4>Krea 2 (made by Bakery)</h4>
+   <div class="right"><button type="button" id="kreaProgram">Set where Bakery is...</button></div>
+   <div class="field"><label>Run on</label><select id="krea_backend">
+    <option value="">Bakery's choice</option><option value="Auto">Auto (Vulkan)</option><option value="CUDA">CUDA (NVIDIA, any size)</option>
+    <option value="Vulkan">Vulkan</option><option value="CPU">Processor only (very slow)</option></select></div>
+   <div class="field"><label>Image model</label><input id="krea_model" placeholder="Empty = the one chosen in Bakery" spellcheck="false"><button type="button" id="kreaModelBrowse">Browse...</button></div>
+   <div class="field"><label>LoRA</label><input id="krea_lora" placeholder="Empty = none chosen here" spellcheck="false"><button type="button" id="kreaLoraBrowse">Browse...</button></div>
+   <div class="field"><label>LoRA strength</label><input id="krea_lora_strength" type="number" min="-2" max="2" step="0.05"></div>
+   <div class="field"><label>Steps</label><input id="krea_steps" type="number" min="0" max="150" title="0 = Bakery's default (10)"></div>
+   <div class="field"><label>Guidance</label><input id="krea_cfg" type="number" min="0" max="30" step="0.5" title="0 = Bakery's default (1)"></div>
+   <div class="field"><label>Sampler</label><select id="krea_sampler"><option value="">Bakery's default</option><option>ER-SDE</option><option>Euler</option></select></div>
+   <div class="field"><label>Schedule</label><select id="krea_scheduler"><option value="">Bakery's default</option><option>beta</option><option>simple</option></select></div>
+   <div class="meta" style="display:block">0 steps or guidance means Bakery's own default (10 steps, guidance 1).</div>
+  </div>
+
+  <h4>Built-in generator (Stable Diffusion)</h4>
+  <div class="field"><label>Use it</label><select id="image_internal">
+   <option value="on">On</option><option value="off">Off: no Stable Diffusion pictures</option></select></div>
+  <div id="builtin">
+   <div class="field"><label>Image model</label><input id="image_model" placeholder="Empty = MODEL\SD\sd_xl_base_1.0.safetensors" spellcheck="false"><button type="button" id="imageBrowse">Browse...</button></div>
+   <div class="field"><label>VAE</label><input id="image_vae" placeholder="Empty = MODEL\SD\sdxl_vae.safetensors" spellcheck="false"><button type="button" id="vaeBrowse">Browse...</button></div>
+   <div class="right"><button id="imageTest">Test</button></div>
+   <div id="imgtest"></div>
+   <div class="field"><label>Run on</label><select id="image_backend">
+    <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
+    <option value="vulkan">Vulkan (NVIDIA, AMD, Intel graphics)</option><option value="cpu">Processor only (very slow)</option></select></div>
+   <div class="field"><label>Avoid</label><input id="image_negative" spellcheck="false"></div>
+   <div class="field"><label>Steps</label><input id="image_steps" type="number" min="1" max="150"></div>
+   <div class="field"><label>Guidance</label><input id="image_cfg" type="number" min="1" max="30" step="0.5"></div>
+   <div class="field"><label>Sampler</label><select id="image_sampler"><option>dpm++2m</option><option>dpm++2mv2</option><option>dpm++2s_a</option><option>euler</option><option>euler_a</option><option>heun</option><option>dpm2</option><option>er_sde</option><option>lcm</option></select></div>
+   <div class="field"><label>Schedule</label><select id="image_scheduler"><option>karras</option><option>discrete</option><option>exponential</option><option>ays</option><option>gits</option><option>simple</option></select></div>
+   <div class="meta" style="display:block">Turbo, Lightning and LCM models or adapters switch to their own few steps by themselves. The image engine and SDXL are in the download list on the Models page.</div>
+  </div>
   <h4>Visitors</h4>
   <div class="field"><label>Pictures each</label><input id="anonymous_images" type="number" min="0" max="1000" title="Pictures one anonymous visit may make"></div>
-  <h4>Downloads</h4>
-  <div class="meta">The image engine and SDXL are in the download list on the Models page.</div>
  </section>
 
  <section data-page="mediatab">
@@ -302,10 +320,10 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  </section>
 
  <section data-page="loratab">
-  <div class="meta" style="display:block">Files in <b>MODEL\LORAs</b>. Switched-on adapters are applied from top to bottom. <b>.gguf</b> files belong to the chat model, the others to the image model.</div>
+  <div class="meta" style="display:block">Files in <b>MODEL\LORAs</b>. Switched-on adapters are applied from top to bottom. <b>.gguf</b> files belong to the chat model<span id="loraImageNote">, the others to the built-in image generator</span>.</div>
   <div class="right"><button id="loraRefresh">Refresh list</button></div>
   <h4>Chat model</h4><div id="loraChat"></div>
-  <h4>Image model</h4><div id="loraImage"></div>
+  <div id="loraImageBox"><h4>Built-in image generator</h4><div id="loraImage"></div></div>
  </section>
 
  <section data-page="webtab">
@@ -1051,9 +1069,9 @@ function show(id, value) {
   if (e.dataset.last !== v && document.activeElement !== e) { e.value = v; e.dataset.last = v; }
 }
 const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.key === k) return false; box.dataset.key = k; box.textContent = ""; return true; };
-const NUMBERS = ["image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
+const NUMBERS = ["krea_lora_strength", "krea_steps", "krea_cfg", "image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
-               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "image_backend", "image_enhance",
+               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
 function renderSetup() {
   const s = state.setup, w = state.web;
@@ -1091,6 +1109,13 @@ function renderSetup() {
     for (const [v, t] of [["", "Inkling-2-Mini (standard), when it is there"], ["same", "The same as yours"]].concat(s.models.map(m => [m, m]))) { const o = el("option", "", t); o.value = v; theirs.append(o); }
   }
   show("anonymous_model", s.settings.anonymous_model);
+  // only what is in use is shown: without the built-in generator its settings, adapters and downloads go
+  const sd = s.settings.image_internal !== "off";
+  $("builtin").hidden = !sd; $("loraImageBox").hidden = !sd; $("loraImageNote").hidden = !sd;
+  $("krea").hidden = sd && s.settings.image_tool === "internal";
+  $("image_tool").querySelector("[value=internal]").hidden = !sd;
+  if (!sd && s.settings.image_tool === "internal") $("image_tool").value = "bakery";
+  for (const c of document.querySelectorAll("#packs input")) c.parentElement.hidden = !sd && ["sd", "sd-cuda", "sdxl"].includes(c.value);
   $("themeSel").value = theme();
   $("web_tls").disabled = s.settings.web === "network";
   if (s.settings.web === "network") $("web_tls").value = "on";
@@ -1362,6 +1387,9 @@ $("vaeBrowse").onclick = browse("image_vae", "image", true);
 $("bakeryBrowse").onclick = browse("bakery_path", "program", true);
 $("curtainBrowse").onclick = browse("curtain_path", "program", true);
 $("imageTest").onclick = act(() => post($("imageTest").dataset.running ? "/api/image/stop" : "/api/image/test"));
+$("kreaProgram").onclick = () => tab("mediatab");
+for (const [button, field] of [["kreaModelBrowse", "krea_model"], ["kreaLoraBrowse", "krea_lora"]])
+  $(button).onclick = act(async () => { const p = (await post("/api/browse", { kind: "image" })).path; if (p) await post("/api/settings", { [field]: p }); });
 $("loraRefresh").onclick = () => { delete $("loraChat").dataset.key; delete $("loraImage").dataset.key; poll(); };
 $("theme").onclick = () => setTheme(theme() === "light" ? "dark" : "light");
 $("themeSel").onchange = () => setTheme($("themeSel").value);

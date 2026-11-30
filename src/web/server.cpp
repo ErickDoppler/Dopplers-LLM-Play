@@ -209,7 +209,7 @@ Json setupJson() {
     for (auto& u : users::load(sys::join(sys::dataDir(), "users.csv"))) { Json o = Json::object(); o["name"] = u.name; o["enabled"] = u.enabled; list.push(o); }
     setup["users"] = list;
     Json iset = Json::object();
-    for (const char* k : {"image_tool", "image_internal", "image_backend", "image_model", "image_vae", "image_cfg", "image_sampler", "image_scheduler", "image_negative", "image_enhance", "bakery_path"}) setup["settings"][k] = st.str(k);
+    for (const char* k : {"image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_model", "image_vae", "image_cfg", "image_sampler", "image_scheduler", "image_negative", "image_enhance", "bakery_path"}) setup["settings"][k] = st.str(k);
     for (const char* k : {"image_steps", "anonymous_images"}) setup["settings"][k] = st.num(k);
     std::string why;
     iset["ready"] = images::internalReady(&why); iset["why"] = why; iset["bakery"] = images::bakeryReady();
@@ -642,7 +642,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!theirs.empty() && theirs != "same" && (!sys::exists(Engine::modelPath(theirs)) || sys::isDir(Engine::modelPath(theirs)))) { fail(s, "there is no such file: " + theirs); return; }
         const std::string search = sys::trim(b.str("search_url"));
         if (b.has("search_url") && search.rfind("https://", 0) != 0 && search.rfind("http://", 0) != 0) { fail(s, "the search address starts with https://"); return; }
-        for (const char* k : {"image_model", "image_vae", "bakery_path", "curtain_path"}) {
+        for (const char* k : {"image_model", "image_vae", "krea_model", "krea_lora", "bakery_path", "curtain_path"}) {
             const std::string f = sys::trim(b.str(k));
             if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
         }
@@ -675,6 +675,12 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         oneOf("tray", {"on", "off"}, nullptr);
         oneOf("image_tool", {"ask", "internal", "bakery"}, nullptr);
         oneOf("image_internal", {"on", "off"}, nullptr);
+        oneOf("krea_backend", {"", "Auto", "Vulkan", "CUDA", "CPU"}, nullptr);
+        oneOf("krea_sampler", {"", "ER-SDE", "Euler"}, nullptr);
+        oneOf("krea_scheduler", {"", "beta", "simple"}, nullptr);
+        number("krea_steps", 0, 150, nullptr);
+        for (const char* k : {"krea_cfg", "krea_lora_strength"})
+            if (b.has(k)) { const bool cfg = k[5] == 'c'; char v[16]; snprintf(v, sizeof v, "%.2f", std::max(cfg ? 0.0 : -2.0, std::min(cfg ? 30.0 : 2.0, b.num(k, cfg ? 0.0 : 0.9)))); apply(k, v, nullptr); }
         oneOf("image_backend", {"auto", "cuda", "vulkan", "cpu"}, nullptr);
         oneOf("image_enhance", {"on", "off"}, nullptr);
         oneOf("image_sampler", {"dpm++2m", "dpm++2s_a", "euler", "euler_a", "heun", "dpm2", "lcm", "dpm++2mv2", "er_sde"}, nullptr);
@@ -683,7 +689,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("anonymous_images", 0, 1000, nullptr);
         if (b.has("image_cfg")) { char v[16]; snprintf(v, sizeof v, "%.1f", std::max(1.0, std::min(30.0, b.num("image_cfg", 6.0)))); apply("image_cfg", v, nullptr); }
         if (b.has("image_negative") && b.str("image_negative").size() < 2000) apply("image_negative", sys::trim(b.str("image_negative")), nullptr);
-        for (const char* k : {"image_model", "image_vae", "bakery_path", "curtain_path"}) if (b.has(k)) apply(k, sys::trim(b.str(k)), nullptr);
+        for (const char* k : {"image_model", "image_vae", "krea_model", "krea_lora", "bakery_path", "curtain_path"}) if (b.has(k)) apply(k, sys::trim(b.str(k)), nullptr);
         if (b.has("speaker") && b.str("speaker").size() < 40 && b.str("speaker").find_first_of(" \"\r\n") == std::string::npos) apply("speaker", b.str("speaker"), nullptr);
         if (b.has("bakery_path")) media::refresh();
         if (b.has("context")) { const int v = b.integer("context", 0); apply("context", std::to_string(v <= 0 ? 0 : std::max(4096, std::min(1048576, v))), &reload); }

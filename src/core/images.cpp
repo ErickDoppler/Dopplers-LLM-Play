@@ -311,6 +311,17 @@ images::Result runBakery(const images::Request& rq, const std::atomic<bool>& can
                        " --seed " + std::to_string(res.seed) + " --out " + quote(rq.output);
     if (!rq.negative.empty()) args += " --negative " + quote(oneLine(rq.negative));
     if (!rq.source.empty()) { char s[32]; snprintf(s, sizeof s, "%.2f", std::max(5, std::min(100, rq.strength)) / 100.0); args += " --init_image " + quote(rq.source) + " --denoise " + s; }
+    {                                                    // the Krea settings; what is empty stays Bakery's own
+        Settings& st = Settings::get();
+        auto add = [&](const char* option, const std::string& value) { if (!value.empty()) args += std::string(" ") + option + " " + quote(value); };
+        add("--backend", st.str("krea_backend"));
+        add("--model", st.str("krea_model"));
+        if (!st.str("krea_lora").empty()) { add("--lora", st.str("krea_lora")); add("--lora_strength", st.str("krea_lora_strength")); }
+        if (st.num("krea_steps") > 0) add("--steps", st.str("krea_steps"));
+        if (atof(st.str("krea_cfg").c_str()) > 0) add("--cfg", st.str("krea_cfg"));
+        add("--sampler", st.str("krea_sampler"));
+        add("--scheduler", st.str("krea_scheduler"));
+    }
     res.logFile = newLog("bakery");
     append(res.logFile, header("Dopplers LLM Play - Dopplers Bakery") + "program: " + exe + "\ncommand: " + args + "\n\n--- output:\n");
     sys::removeFile(rq.output);

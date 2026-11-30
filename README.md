@@ -141,6 +141,8 @@ Ask for a picture in the chat, or attach one and ask for a change. Two generator
 - **Dopplers Bakery** (optional, Krea 2): set the path of `DopplersBakery.exe`; it then makes the pictures by default.
   **Settings > Images** can choose the built-in one instead, ask once in each chat, or switch the built-in Stable
   Diffusion generator off. The button under a picture makes it again with the other generator or another model.
+  Its own Krea settings (where it runs, model, LoRA, steps, guidance, sampler, schedule) are on the same page. With the
+  built-in generator off, its settings, image LoRAs and downloads are hidden.
 
 The chat model rewrites your description into a better prompt (can be switched off); sizes are limited to those SDXL was
 trained on, with a standard list of things to avoid. When the card is too small for both, the chat model is unloaded while
