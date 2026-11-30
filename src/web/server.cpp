@@ -526,7 +526,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (guest) {
         fail(s, "please log in", 401); return;
     }
-    if (r.path == "/api/new") { done["id"] = chats.create(owner, b.str("group")); json(s, done); return; }
+    if (r.path == "/api/new") { done["id"] = chats.create(owner, b.str("group"), b.boolean("fresh", false)); json(s, done); return; }
     if (r.path == "/api/chat") {
         const std::string action = b.str("action"), id = b.str("id");
         bool good = false;

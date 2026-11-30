@@ -24,7 +24,8 @@ public:
     static Chats& get();
     void start();                                   // clears old anonymous files and starts the queue
     void shutdown();
-    std::string create(const std::string& owner, const std::string& group = "");
+    // fresh: a new one even when an empty chat is there to be used again
+    std::string create(const std::string& owner, const std::string& group = "", bool fresh = false);
     Json list(const std::string& owner);            // [{id,title,group,updated,busy,asking}] newest first
     Json groups(const std::string& owner);          // ["name", ...]
     // full = for the app's own window: includes the project folder

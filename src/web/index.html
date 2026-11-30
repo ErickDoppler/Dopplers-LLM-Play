@@ -40,7 +40,8 @@ aside.closed{display:none}
 .inner{padding-left:12px}
 .more{border:0;background:none;padding:0 6px;color:var(--dim);visibility:hidden}
 .item:hover .more,.group:hover .more{visibility:visible}
-@media (hover:none){.more{display:none}}
+/* a touch screen cannot hover: the menu dots are always there (a long press opens the menu too) */
+@media (hover:none){.more{visibility:visible;padding:2px 10px;font-size:18px}}
 main{flex:1;display:flex;flex-direction:column;min-width:0}
 header{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
 #status{flex:1;color:var(--dim);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -226,8 +227,9 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   </div>
   <div id="arts"></div>
  </aside>
+ <!-- inside #app: the app is its own layer on phones, and the panels must lie above this shade -->
+ <div id="shade"></div>
 </div>
-<div id="shade"></div>
 <div id="menu" hidden></div>
 
 <div class="modal" id="setup" hidden><div class="dlg wide">
@@ -1324,7 +1326,7 @@ const send = act(async () => {
   $("text").value = ""; pending = []; renderPending(); grow();
 });
 function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 220) + "px"; }
-const newChat = act(async group => open((await post("/api/new", { group: group || "" })).id));
+const newChat = act(async group => { open((await post("/api/new", { group: group || "", fresh: true })).id); listKey = ""; });
 
 $("send").onclick = send;
 $("text").oninput = grow;

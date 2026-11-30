@@ -184,12 +184,14 @@ Chats::JobPtr Chats::jobOf(const std::string& owner, const std::string& id) {
     return nullptr;
 }
 
-std::string Chats::create(const std::string& owner, const std::string& group) {
+std::string Chats::create(const std::string& owner, const std::string& group, bool fresh) {
     std::lock_guard<std::mutex> g(m_);
     load(owner);
     const auto& gv = groups_[owner];
     const std::string gr = std::find(gv.begin(), gv.end(), group) != gv.end() ? group : "";
-    for (auto& kv : users_[owner])                    // reuse an empty one
+    if (users_[owner].size() >= 5000) fresh = false;
+    for (auto& kv : users_[owner])                    // reuse an empty one, unless the user asked for a new chat
+        if (!fresh)
         if (kv.second.doc.get("messages").a.empty() && kv.second.doc.str("group") == gr) return kv.first;
     const std::string id = sys::timestamp() + "-" + sys::randomHex(3);
     Chat& c = users_[owner][id];
