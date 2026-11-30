@@ -1,6 +1,19 @@
 Dopplers LLM Play
 =================
 
+!!! DISCLAIMER - READ BEFORE USE !!!
+Neither the creator of this app nor any organization or person whose code, models, tools or services it uses, or
+that helped to make it, bears any responsibility, legal or moral, for any damage arising from the use of this app
+or its components, to the maximum extent permitted by law. The app has no content safety mechanisms of its own: it
+is only a wrapper around what the models can do, and some models it offers have had their refusals removed.
+USE IT AT YOUR OWN RISK.
+  ! Mind your prompts, to avoid causing damage.
+  ! Never use this app against other people or organizations.
+  ! Check what the models produce, and read every command before you allow it.
+  ! The end user alone is responsible for any damage, and for everything created with this app.
+Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
+
+
 1. Unpack this folder anywhere you can write to (not into Program Files) and keep it together.
 2. Run DopplersLLMPlay.exe. Windows may warn about an unknown publisher: the program is not signed.
 3. Settings opens by itself: download the engine and a model. NOTHING is downloaded until you press the button.
