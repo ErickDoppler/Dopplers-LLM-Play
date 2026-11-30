@@ -120,6 +120,8 @@ Dopplers-LLM-Play\
 ## Release 0.5.3 (2026-11-30)
 * Bakery (Krea 2) is the default picture generator (older settings on "ask" move to it once); the built-in Stable Diffusion
   generator can be switched off.
+
+## Release 0.5.4 (2026-11-30)
 * Fixed: in a browser, saving a file no longer depends on the browser's separate download, which can refuse a
   self-signed certificate.
 * Krea settings on the Images page; with the built-in generator off its settings, image LoRAs and downloads are hidden.
