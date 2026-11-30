@@ -124,3 +124,4 @@ Dopplers-LLM-Play\
   self-signed certificate.
 * Krea settings on the Images page; with the built-in generator off its settings, image LoRAs and downloads are hidden.
 * Exact picture size, negative prompt and pre-prompt, taken from the user's words or passed by the chat model.
+* The phone layout (sliding side panels) is also used on small touch screens up to 1100 px, such as a phone held sideways.
