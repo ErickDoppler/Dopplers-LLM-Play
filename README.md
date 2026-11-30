@@ -138,8 +138,9 @@ Ask for a picture in the chat, or attach one and ask for a change. Two generator
 - **Built in:** [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) with **SDXL Base 1.0** and its
   fixed VAE (download both on **Settings > Models**, or point to your own files on **Settings > Images**). Runs on CUDA,
   Vulkan (NVIDIA, AMD, Intel graphics) or the processor.
-- **Dopplers Bakery** (optional): set the path of `DopplersBakery.exe`; the first picture of each chat then asks which one
-  to use. The button under a picture makes it again with the other generator or another model.
+- **Dopplers Bakery** (optional, Krea 2): set the path of `DopplersBakery.exe`; it then makes the pictures by default.
+  **Settings > Images** can choose the built-in one instead, ask once in each chat, or switch the built-in Stable
+  Diffusion generator off. The button under a picture makes it again with the other generator or another model.
 
 The chat model rewrites your description into a better prompt (can be switched off); sizes are limited to those SDXL was
 trained on, with a standard list of things to avoid. When the card is too small for both, the chat model is unloaded while

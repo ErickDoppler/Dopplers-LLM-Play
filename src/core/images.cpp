@@ -383,6 +383,10 @@ std::string vaeFile() {
     return sys::exists(d) ? d : "";
 }
 bool internalReady(std::string* why) {
+    if (Settings::get().str("image_internal") == "off") {
+        if (why) *why = "the built-in generator is switched off: Settings > Images";
+        return false;
+    }
     const bool engine = sys::exists(sdExe("vulkan")) || sys::exists(sdExe("cpu")) || sys::exists(sdExe("cuda"));
     const bool model = sys::exists(modelFile()) && !sys::isDir(modelFile());
     if (why) *why = !engine ? "the image engine is not downloaded yet: Settings > Images" : !model ? "there is no image model yet: Settings > Images" : "";

@@ -27,7 +27,8 @@ const Def kDefs[] = {
     {"agent_steps", "30", "most tool steps in one answer"},
     {"command_timeout", "600", "longest run time of one command, seconds"},
     {"search_url", "https://html.duckduckgo.com/html/?q=", "web search address, the search words are added at the end"},
-    {"image_tool", "ask", "picture generator when Bakery is set up too: ask, internal or bakery"},
+    {"image_tool", "bakery", "picture generator when both are ready: bakery (Krea 2), internal or ask"},
+    {"image_internal", "on", "the built-in Stable Diffusion generator: on or off"},
     {"image_backend", "auto", "built-in generator: auto, cuda, vulkan or cpu"},
     {"image_model", "", "image model file (empty = MODEL\\SD\\sd_xl_base_1.0.safetensors)"},
     {"image_vae", "", "VAE file (empty = MODEL\\SD\\sdxl_vae.safetensors when it is there)"},
@@ -71,6 +72,8 @@ Settings::Settings() {
         }
         if (k != "key") { v_[k] = val; seen.insert(k); }
     }
+    // up to 0.5.2 "ask" was the default: Bakery is the default now (a choice made afterwards is kept)
+    if (!seen.count("image_internal") && v_["image_tool"] == "ask") v_["image_tool"] = "bakery";
     // a file from an older version gets the new settings written into it
     for (auto& d : kDefs) if (!seen.count(d.key)) { save(); break; }
 }

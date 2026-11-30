@@ -116,3 +116,7 @@ Dopplers-LLM-Play\
   standard model). One engine: it reloads between the two, users before visitors.
 * Fixed: the chat no longer jumps back to an earlier picture; messages on screen are kept when it updates.
 * Fixed: stopping a Bakery job (or closing the app during it) no longer leaves Bakery in its processor-only safe mode.
+
+## After release 0.5.2 (2026-11-30)
+* Bakery (Krea 2) is the default picture generator (older settings on "ask" move to it once); the built-in Stable Diffusion
+  generator can be switched off.

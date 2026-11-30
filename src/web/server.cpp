@@ -209,7 +209,7 @@ Json setupJson() {
     for (auto& u : users::load(sys::join(sys::dataDir(), "users.csv"))) { Json o = Json::object(); o["name"] = u.name; o["enabled"] = u.enabled; list.push(o); }
     setup["users"] = list;
     Json iset = Json::object();
-    for (const char* k : {"image_tool", "image_backend", "image_model", "image_vae", "image_cfg", "image_sampler", "image_scheduler", "image_negative", "image_enhance", "bakery_path"}) setup["settings"][k] = st.str(k);
+    for (const char* k : {"image_tool", "image_internal", "image_backend", "image_model", "image_vae", "image_cfg", "image_sampler", "image_scheduler", "image_negative", "image_enhance", "bakery_path"}) setup["settings"][k] = st.str(k);
     for (const char* k : {"image_steps", "anonymous_images"}) setup["settings"][k] = st.num(k);
     std::string why;
     iset["ready"] = images::internalReady(&why); iset["why"] = why; iset["bakery"] = images::bakeryReady();
@@ -674,6 +674,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("anonymous_max_tokens", 256, 131072, nullptr);
         oneOf("tray", {"on", "off"}, nullptr);
         oneOf("image_tool", {"ask", "internal", "bakery"}, nullptr);
+        oneOf("image_internal", {"on", "off"}, nullptr);
         oneOf("image_backend", {"auto", "cuda", "vulkan", "cpu"}, nullptr);
         oneOf("image_enhance", {"on", "off"}, nullptr);
         oneOf("image_sampler", {"dpm++2m", "dpm++2s_a", "euler", "euler_a", "heun", "dpm2", "lcm", "dpm++2mv2", "er_sde"}, nullptr);

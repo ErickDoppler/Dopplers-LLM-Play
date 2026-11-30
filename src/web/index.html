@@ -264,8 +264,10 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  <section data-page="imagetab">
   <div id="imgstate" class="meta" style="display:block"></div>
   <div class="field"><label>Generator</label><select id="image_tool">
-   <option value="ask">Ask once in each chat (when Bakery is set up too)</option><option value="internal">Always the built-in one</option><option value="bakery">Always Bakery</option></select></div>
+   <option value="bakery">Bakery (Krea 2), when it is set up</option><option value="internal">The built-in one (Stable Diffusion)</option><option value="ask">Ask once in each chat</option></select></div>
   <h4>Built-in generator</h4>
+  <div class="field"><label>Use it</label><select id="image_internal">
+   <option value="on">On</option><option value="off">Off: no Stable Diffusion pictures</option></select></div>
   <div class="field"><label>Image model</label><input id="image_model" placeholder="Empty = MODEL\SD\sd_xl_base_1.0.safetensors" spellcheck="false"><button type="button" id="imageBrowse">Browse...</button></div>
   <div class="field"><label>VAE</label><input id="image_vae" placeholder="Empty = MODEL\SD\sdxl_vae.safetensors" spellcheck="false"><button type="button" id="vaeBrowse">Browse...</button></div>
   <div class="right"><button id="imageTest">Test</button></div>
@@ -1028,7 +1030,7 @@ function show(id, value) {
 const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.key === k) return false; box.dataset.key = k; box.textContent = ""; return true; };
 const NUMBERS = ["image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
-               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_backend", "image_enhance",
+               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
 function renderSetup() {
   const s = state.setup, w = state.web;
@@ -1082,7 +1084,8 @@ function renderSetup() {
 
   const im = s.images, is = $("imgstate");
   if (redraw(is, [im.ready, im.why, im.bakery])) {
-    is.append(el("div", im.ready ? "good" : "err", im.ready ? "✓ The built-in generator is ready." : "The built-in generator is not ready: " + im.why));
+    const off = s.settings.image_internal === "off";
+    is.append(el("div", im.ready ? "good" : off ? "" : "err", im.ready ? "✓ The built-in generator is ready." : off ? "The built-in generator is switched off." : "The built-in generator is not ready: " + im.why));
     is.append(el("div", "", im.bakery ? "✓ Bakery is set up." : "Bakery is not set up (optional)."));
   }
   $("bakeryNote").textContent = s.media.bakery; $("curtainNote").textContent = s.media.curtain;
