@@ -9,7 +9,7 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: release 0.5.2
+## Status: release 0.5.3
 Chat, web access with users, the assistant's file, build and web tools with permission questions, pictures, sound,
 speech, video and 3D, tray icon, switching between models. Tested on one PC with an NVIDIA card; **not yet tested on
 Intel or AMD graphics**. The uncensored model builds offered for download have not been run with this app.
