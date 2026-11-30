@@ -109,7 +109,8 @@ Dopplers-LLM-Play\
 * Artifacts: menu for each file (show or download, copy, attach, rename, delete) and group actions with checkboxes.
 * The chat goes to the end when something new arrives, also while pictures are still loading.
 
-## After release 0.5.1 (2026-11-30)
+## Release 0.5.2 (2026-11-30)
+* Artifacts are listed per chat session (recorded in the chat file); a switch lists those of all chats.
 * Downloads for three uncensored third-party builds of Inkling-2-Mini (fixed revisions, checksums, picture input), marked as such.
 * A model list at the top of the window switches models; anonymous visitors have their own model setting (default: the
   standard model). One engine: it reloads between the two, users before visitors.

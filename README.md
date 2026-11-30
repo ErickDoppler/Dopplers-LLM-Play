@@ -9,9 +9,10 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: release 0.5.1
+## Status: release 0.5.2
 Chat, web access with users, the assistant's file, build and web tools with permission questions, pictures, sound,
-speech, video and 3D, tray icon. Tested on one PC with an NVIDIA card; **not yet tested on Intel or AMD graphics**.
+speech, video and 3D, tray icon, switching between models. Tested on one PC with an NVIDIA card; **not yet tested on
+Intel or AMD graphics**. The uncensored model builds offered for download have not been run with this app.
 See [docs/SPEC.md](docs/SPEC.md).
 
 ## Install
@@ -115,7 +116,8 @@ the **Project** button; file tools work only inside it.
 - Web search uses DuckDuckGo's plain page (`search_url` in the settings); the site may refuse automated requests.
 - Web users and anonymous visitors only get chat, attachments and files the assistant saves for them to download.
 
-**Artifacts** are listed on the right. On the PC a click shows the file in Explorer (nothing is run from the list); in a
+**Artifacts** of the open chat are listed on the right; **This chat / All chats** switches to every file (also those
+of deleted chats). On the PC a click shows the file in Explorer (nothing is run from the list); in a
 browser it downloads it. The menu of a file (right click, long press or the dots) copies it to a folder or downloads
 it, attaches it to your message, renames it (the chats that show it follow) or deletes it. Tick several files to copy or
 download, attach or delete them together. On the PC deleted files go to the Recycle Bin, where the drive has one.

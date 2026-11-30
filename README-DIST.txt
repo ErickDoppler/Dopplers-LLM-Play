@@ -8,6 +8,11 @@ Dopplers LLM Play
    the image engine and Stable Diffusion XL (about 7.4 GB).
    You can also point Settings > Models to a .gguf model you already have.
 4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
+5. In the chat, "/image your description" sends your words straight to the picture generator.
+6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window
+   switches models; Settings > Web access chooses the model for anonymous visitors.
+
+Updating: choose Exit in the tray menu, then copy the new folder over the old one. Models, chats and settings stay.
 
 Needs
 - Windows 10 (version 1803 or newer) or 11, 64-bit.
