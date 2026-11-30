@@ -149,6 +149,15 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #shade{display:none}
 /* phones, also held sideways, and small touch screens: the side panels slide in over the chat */
 @media (max-width:760px), (pointer:coarse) and (max-width:1100px){
+ /* the app is exactly as large as what the browser shows: it can neither be wider than the screen nor push the input
+    field below it */
+ html,body{width:100%;overflow:hidden}
+ #app{position:fixed;inset:0;height:auto;width:auto;max-width:100vw}
+ main,header,#scroll,#composer,#box,#row{min-width:0;max-width:100%}
+ #row button{flex:none}
+ /* fields under 16 px make phone browsers zoom into the page when they get the focus */
+ input,select,textarea{font-size:16px}
+ #effort{font-size:16px}
  aside{position:fixed;top:0;bottom:0;z-index:5;box-shadow:0 0 30px #000;width:min(82vw,320px)!important}
  #left{left:0}#right{right:0}
  .grip{display:none}
@@ -1030,6 +1039,7 @@ function renderState() {
   if (state.chats) renderList();
   const mine = state.tasks.find(x => x.chat === chatId);
   $("send").textContent = mine ? "Stop" : "Send";
+  $("text").placeholder = narrow() ? "Message" : "Message, or /image description";
   renderTasks();
   renderFinished();
   renderArtifacts();
@@ -1416,6 +1426,16 @@ $("loginForm").onsubmit = async e => {
 addEventListener("pagehide", () => { if (anon) fetch("/api/bye", { method: "POST", headers: headers(), body: "{}", keepalive: true }); });
 addEventListener("pageshow", e => { if (e.persisted) { reset(); poll(); } });
 addEventListener("resize", shade);
+// "#size" at the end of the address shows what the phone reports, for finding layout trouble
+if (location.hash === "#size") {
+  const box = el("div", "note"), show = () => {
+    const v = window.visualViewport || {};
+    box.textContent = "page " + innerWidth + "x" + innerHeight + ", content " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight +
+      ", visible " + Math.round(v.width) + "x" + Math.round(v.height) + " at zoom " + (v.scale || 1).toFixed(2) + ", screen " + screen.width + "x" + screen.height +
+      " x" + devicePixelRatio + ", " + (matchMedia("(pointer:coarse)").matches ? "touch" : "mouse") + ", " + (narrow() ? "phone" : "desktop") + " layout, " + navigator.userAgent;
+  };
+  document.body.append(box); show(); setInterval(show, 1000);
+}
 setTheme(theme());
 if (narrow()) $("right").classList.add("closed");
 poll();

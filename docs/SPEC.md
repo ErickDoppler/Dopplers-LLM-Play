@@ -126,3 +126,5 @@ Dopplers-LLM-Play\
 * Exact picture size, negative prompt and pre-prompt, taken from the user's words or passed by the chat model.
 * The phone layout (sliding side panels) is also used on small touch screens up to 1100 px, such as a phone held sideways.
 * Fixed on phones: long file names and messages no longer make the page wider than the screen.
+* Phones: the app is exactly the size of the visible page, fields use 16 px text so the browser does not zoom on focus,
+  and "#size" after the address shows what the phone reports.
