@@ -362,6 +362,7 @@ std::string Chats::fork(const std::string& owner, const std::string& id, int upt
     const auto& all = c->doc.get("messages").a;
     for (size_t i = 0; i < all.size() && (upto < 0 || (int)i <= upto); i++) msgs.push(all[i]);
     doc["messages"] = msgs;
+    doc.erase("made");                                    // a fork shows what its own messages made
     if ((int)msgs.a.size() < doc.integer("summaryUpto", 0)) { doc.erase("summary"); doc.erase("summaryUpto"); }
     doc.erase("used");
     Chat& n = users_[owner][nid];
@@ -779,7 +780,7 @@ void Chats::answerJob(const JobPtr& job) {
                     ctx.outputLimit = (size_t)std::max(6000, std::min(40000, context * 3 / 5));
                     ctx.ask = [&](const Ask& a) { return this->ask(job, a); };
                     ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
-                    ctx.artifact = [&](const std::string& rel) { std::lock_guard<std::mutex> g(m_); job->files.push(rel); };
+                    ctx.artifact = [&](const std::string& rel) { noteArtifact(job, rel); };
                     std::string imageTool;
                     imageContext(job, doc, ctx, imageTool);
                     res = agent::run(ctx, tc.name, tc.args);
@@ -913,7 +914,7 @@ void Chats::redoJob(const JobPtr& job) {
     AgentContext ctx;
     ctx.owner = job->user; ctx.trusted = job->trusted; ctx.cancel = &job->cancel;
     ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
-    ctx.artifact = [&](const std::string& rel) { std::lock_guard<std::mutex> g(m_); job->files.push(rel); };
+    ctx.artifact = [&](const std::string& rel) { noteArtifact(job, rel); };
     imageContext(job, doc, ctx, imageTool);
     const Json& meta = job->again;
     images::Request rq;
@@ -954,7 +955,7 @@ void Chats::directJob(const JobPtr& job) {
     ctx.owner = job->user; ctx.trusted = job->trusted; ctx.cancel = &job->cancel;
     ctx.ask = [&](const Ask& a) { return this->ask(job, a); };
     ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
-    ctx.artifact = [&](const std::string& rel) { std::lock_guard<std::mutex> g(m_); job->files.push(rel); };
+    ctx.artifact = [&](const std::string& rel) { noteArtifact(job, rel); };
     imageContext(job, doc, ctx, imageTool);
     images::Request rq;
     std::string why;

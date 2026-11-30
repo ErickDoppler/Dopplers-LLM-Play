@@ -147,6 +147,8 @@ bool Chats::renameArtifact(const std::string& owner, const std::string& path, co
                         if (p.get("image").str(k) == path) { p["image"][k] = to; changed = true; }
                 }
         }
+        if (!kv.second.doc.get("made").a.empty())
+            for (auto& f : kv.second.doc["made"].a) if (f.asStr() == path) { f = to; changed = true; }
         if (changed) save(owner, kv.second, false);
     }
     return true;
@@ -172,4 +174,31 @@ int Chats::copyArtifacts(const std::string& owner, const std::vector<std::string
         copied++;
     }
     return copied;
+}
+
+// ---------------- which chat made which artifact
+// "made" in the chat file records a file as soon as it exists (also when the app ends during the answer). Chats from
+// before it was kept, and forks, are covered by the files their answers carry.
+
+void Chats::noteArtifact(const JobPtr& job, const std::string& rel) {
+    std::lock_guard<std::mutex> g(m_);
+    job->files.push(rel);
+    if (Chat* c = find(job->user, job->chat)) {
+        Json made = c->doc.get("made").isNull() ? Json::array() : c->doc.get("made");
+        made.push(rel);
+        c->doc["made"] = made;
+        save(job->user, *c, false);
+    }
+}
+
+std::set<std::string> Chats::artifactsOf(const std::string& owner, const std::string& chat) {
+    std::set<std::string> out;
+    std::lock_guard<std::mutex> g(m_);
+    Chat* c = find(owner, chat);
+    if (!c) return out;
+    for (auto& f : c->doc.get("made").a) out.insert(f.asStr());
+    for (auto& m : c->doc.get("messages").a)
+        if (m.str("role") == "assistant")                 // what the user attached was not made here
+            for (auto& f : m.get("files").a) out.insert(f.asStr());
+    return out;
 }

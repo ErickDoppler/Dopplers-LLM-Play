@@ -53,6 +53,8 @@ public:
     bool group(const std::string& owner, const std::string& action, const std::string& name, const std::string& to, std::string& err);
     void drop(const std::string& owner);            // forgets an anonymous visitor and removes its files
     Json tasks(const std::string& owner, bool full);   // running and waiting answers
+    // the artifacts this chat made, as "artifacts/name"
+    std::set<std::string> artifactsOf(const std::string& owner, const std::string& chat);
     // finished tasks, newest first: [{id,chat,title,kind,status,why,seconds,tokens,when}]
     Json history(const std::string& owner);
     void forget(const std::string& owner, const std::vector<std::string>& ids, bool all);
@@ -97,6 +99,7 @@ private:
     void answerJob(const JobPtr& job);
     void redoJob(const JobPtr& job);
     void directJob(const JobPtr& job);
+    void noteArtifact(const JobPtr& job, const std::string& rel);
     void loadHistory(const std::string& owner);
     void saveHistory(const std::string& owner);
     void record(const JobPtr& job);                 // adds a task to the finished ones

@@ -203,7 +203,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   <div class="grip" data-side="r"></div>
   <div class="sec">Running tasks</div><div id="tasks"></div>
   <div class="sec head"><span>Finished tasks</span><button id="doneClear" hidden>Clear</button></div><div id="done"></div>
-  <div class="sec">Artifacts</div>
+  <div class="sec head"><span>Artifacts</span><button id="artScope"></button></div>
   <div id="artbar" hidden>
    <label><input type="checkbox" id="artAll"> <span id="artCount"></span></label>
    <button id="artGet">Download</button><button id="artAttach" title="Attach the selected files to your message">Attach</button><button id="artDel">Delete</button>
@@ -803,6 +803,13 @@ $("doneClear").onclick = async () => { if (await confirm_("Clear the list of fin
 
 // ---------- artifacts: the files the assistant made ----------
 const picked = new Set();
+let everyFile = false;                      // the list shows the artifacts of this chat, or of all chats
+function renderScope() {
+  $("artScope").textContent = everyFile ? "All chats" : "This chat";
+  $("artScope").title = everyFile ? "Showing the files of all chats. Click for this chat only." : "Showing the files this chat made. Click for all chats.";
+}
+$("artScope").onclick = () => { everyFile = !everyFile; picked.clear(); renderScope(); clearTimeout(timer); poll(); };
+renderScope();
 const reveal = path => act(() => post("/api/reveal", { path }))();
 const saveFiles = async list => {                     // the browser's own downloads, one after another
   for (const f of list) {
@@ -867,7 +874,7 @@ function renderArtifacts() {
   const box = $("arts"), list = state.artifacts || [];
   for (const p of [...picked]) if (!list.some(f => f.path === p)) picked.delete(p);
   renderArtifactBar();
-  const key = JSON.stringify(list) + anon;
+  const key = JSON.stringify(list) + anon + everyFile + chatId;
   if (box.dataset.key === key || !$("menu").hidden) return;
   box.dataset.key = key; box.textContent = "";
   for (const f of list) {
@@ -883,7 +890,7 @@ function renderArtifacts() {
     withMenu(row, (x, y) => artifactMenu(f, x, y));
     box.append(row);
   }
-  if (!list.length) box.append(el("div", "meta", "Files the assistant makes are listed here."));
+  if (!list.length) box.append(el("div", "meta", everyFile ? "Files the assistant makes are listed here." : "Files made in this chat are listed here."));
 }
 function renderTools() {
   const agent = me.desktop && me.kind !== "guest";
@@ -1159,7 +1166,7 @@ function setTheme(t) {
 
 function reset() {
   generation++; state = null; me = null; chatId = ""; rev = 0; chat = null; live = null; pending = []; anon = ""; listKey = "";
-  picked.clear(); $("artbar").hidden = true; $("doneClear").hidden = true;
+  everyFile = false; renderScope(); picked.clear(); $("artbar").hidden = true; $("doneClear").hidden = true;
   for (const id of ["tasks", "done", "arts"]) { $(id).textContent = ""; $(id).dataset.key = ""; }
   $("project").hidden = true; $("compress").hidden = true;
   $("msgs").textContent = ""; $("chats").textContent = ""; renderPending();
@@ -1172,7 +1179,7 @@ async function poll() {
   polling = true;
   try {
     const asking = chatId, gen = generation;
-    const j = await request("/api/state?chat=" + encodeURIComponent(asking) + "&rev=" + rev, { cache: "no-store", headers: headers() });
+    const j = await request("/api/state?chat=" + encodeURIComponent(asking) + "&rev=" + rev + (everyFile ? "&all=1" : ""), { cache: "no-store", headers: headers() });
     if (gen === generation && asking === chatId) {
       if (j.me.kind === "nobody") {
         if (me && me.kind === "user") reset();                   // the session ended
@@ -1211,7 +1218,7 @@ async function poll() {
   clearTimeout(timer); timer = setTimeout(poll, busy ? 400 : 1800);
 }
 function open(id) {
-  if (id !== chatId) { chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; }
+  if (id !== chatId) { chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; picked.clear(); }
   if (me && me.kind !== "guest") store.set("chat:" + me.name, id);
   if (narrow()) panel("left", false);
   listKey = "";

@@ -16,6 +16,7 @@
 #include <ws2tcpip.h>
 #include <shellapi.h>
 #include <algorithm>
+#include <set>
 
 namespace {
 const size_t kUserUpload = 40u * 1024 * 1024, kVisitorUpload = 10u * 1024 * 1024, kSmallBody = 4096, kTextBody = 1024 * 1024;
@@ -122,13 +123,14 @@ Json engineJson(bool desktop, bool visitor) {
     return en;
 }
 
-// the files the assistant made, newest first
-Json artifacts(const std::string& owner) {
+// the files the assistant made, newest first; only: just these (null: all of the owner's)
+Json artifacts(const std::string& owner, const std::set<std::string>* only) {
     const std::string dir = sys::join(Chats::userDir(owner), "artifacts");
     std::vector<std::string> files;
     sys::listFiles(dir, files, 0);
     std::vector<std::pair<unsigned long long, std::string>> v;
     for (auto& f : files) {
+        if (only && !only->count("artifacts/" + f)) continue;
         WIN32_FILE_ATTRIBUTE_DATA d;
         if (!GetFileAttributesExW(sys::widen(sys::join(dir, f)).c_str(), GetFileExInfoStandard, &d)) continue;
         v.push_back({((unsigned long long)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime, f});
@@ -439,7 +441,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         j["painters"] = painters(desktop);
         j["tasks"] = chats.tasks(owner, desktop);
         j["finished"] = chats.history(owner);
-        j["artifacts"] = artifacts(owner);
+        if (param(r.query, "all") == "1") j["artifacts"] = artifacts(owner, nullptr);
+        else { const std::set<std::string> mine = chats.artifactsOf(owner, chat); j["artifacts"] = artifacts(owner, &mine); }
         if (!chat.empty()) {
             const long long now = chats.rev(owner, chat);
             if (now && now != rev) j["chat"] = chats.view(owner, chat, desktop);
