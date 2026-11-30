@@ -1,4 +1,4 @@
-## ⚠️ $\color{red}{\textsf{\textbf{DISCLAIMER: READ BEFORE USE}}}$ ⚠️
+## ⚠️ $\color{red}{\textbf{DISCLAIMER: READ BEFORE USE}}$ ⚠️
 
 > [!CAUTION]
 > ⚠️ **Neither the creator of this app nor any organization or person whose code, models, tools or services it uses, or
@@ -10,17 +10,15 @@
 > their refusals removed. The permission questions before actions on your PC do not guarantee safety. Results can be
 > wrong, harmful or illegal.**
 >
-> ⚠️ $\color{red}{\textsf{\textbf{USE IT AT YOUR OWN RISK.}}}$ ⚠️
+> ⚠️ $\color{red}{\textbf{USE IT AT YOUR OWN RISK.}}$ ⚠️
 >
-> * ⚠️ $\color{red}{\textsf{\textbf{Mind your prompts, to avoid causing damage.}}}$
-> * ⚠️ $\color{red}{\textsf{\textbf{Never use this app against other people or organizations.}}}$
-> * ⚠️ $\color{red}{\textsf{\textbf{Check results before relying on them.}}}$
-> * ⚠️ $\color{red}{\textsf{\textbf{Read every command before you allow it.}}}$
-> * ⚠️ $\color{red}{\textsf{\textbf{With web access open, you answer for its use.}}}$
-> * ⚠️ $\color{red}{\textsf{\textbf{Obey the law and all model and tool licenses.}}}$
-> * ⚠️ $\color{red}{\textsf{\textbf{The end user alone is to blame for any damage.}}}$
->
-> **The end user alone is responsible for any damage, and for everything created with this app.**
+> * ⚠️ $\color{red}{\textbf{Mind your prompts, to avoid causing damage.}}$
+> * ⚠️ $\color{red}{\textbf{Never use this app against other people or organizations.}}$
+> * ⚠️ $\color{red}{\textbf{Check results before relying on them.}}$
+> * ⚠️ $\color{red}{\textbf{Read every command before you allow it.}}$
+> * ⚠️ $\color{red}{\textbf{With web access open, you answer for its use.}}$
+> * ⚠️ $\color{red}{\textbf{Obey the law and all model and tool licenses.}}$
+> * ⚠️ $\color{red}{\textbf{The end user alone is to blame for any damage.}}$
 >
 > **Sources of code, models, tools and services:**
 > [ggml-org](https://github.com/ggml-org) (llama.cpp, ggml, model files) ·
