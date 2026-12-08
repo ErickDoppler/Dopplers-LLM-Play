@@ -1,5 +1,6 @@
-// Runs llama.cpp's llama-server as a private child process: picks the backend and context size,
-// starts and stops it, and streams chat completions from it.
+// Runs STRATA's engines (github.com/Niko1221/Strata) as a private child process: one for Inkling-2-Mini (.gguf files
+// and .strata packs) and one for Qwen4 (.strata packs). The model file decides which. They take token numbers and give
+// token numbers back, so the prompt and the reading of the answer happen here (qwen4.h, inkling.h).
 #pragma once
 #include <winsock2.h>
 #include <windows.h>
@@ -37,18 +38,17 @@ struct Reply {
 
 class Engine {
 public:
+    enum class Family { Inkling, Qwen4 };
     static Engine& get();
     ~Engine();
-    std::vector<std::string> models();                 // .gguf files in MODEL (without vision files)
+    std::vector<std::string> models();                 // model files in MODEL (without vision and helper files)
     std::string chosenModel();                         // "" when there is none
     // the model that answers the owner and users, or the one chosen for anonymous visitors ("" when it is missing)
     std::string modelFor(bool anonymous);
-    std::string visionFor(const std::string& model);   // matching mmproj file or ""
-    std::vector<Device> devices(bool refresh = false);
-    bool installed();                                  // llama-server.exe is there
-    static bool isStrata(const std::string& model);    // a .strata pack: run by STRATA's engine, not llama.cpp
-    static std::string strataExe();                    // "" when it is not installed
-    static std::string strataVision(const std::string& model);
+    std::string visionFor(const std::string& model);   // the picture file that goes with it, or ""
+    std::vector<Device> devices();                     // NVIDIA cards
+    static Family family(const std::string& model);
+    static std::string engineExe(Family f);            // "" when it is not installed
     void start();                                      // returns at once; loading goes on in the background
     void stop();                                       // also ends a model test
     static std::string modelPath(const std::string& model);   // names are relative to MODEL, full paths are kept
@@ -59,10 +59,10 @@ public:
     // answers that need another one wait. priority (the owner and users) goes before visitors.
     bool prepare(const std::string& model, bool priority, const std::atomic<bool>& cancel, EngineInfo& loaded, std::string& err);
     EngineInfo info();
-    // maxTokens: limit of the answer, 0 = none
     // gives the memory of the language model to someone else for a while: unloads it, answers wait
     struct Loan { Engine* engine = nullptr; ~Loan(); };
     bool lend(Loan& loan, const std::atomic<bool>& cancel);
+    // maxTokens: limit of the answer, 0 = none
     Reply chat(const std::string& model, bool priority, const Json& messages, const Json& tools, const std::string& reasoning,
                int maxTokens, const std::atomic<bool>& cancel, const std::function<void(const Delta&)>& onDelta);
 private:
@@ -73,10 +73,10 @@ private:
     std::string heldModel_;                            // what the places are for (lendMutex_)
     int priorityWaiting_ = 0;                          // (lendMutex_)
     std::mutex switch_;
-    struct Plan { std::string backend, device, placement; int context = 0; };
-    std::string expertPlacement(const std::string& model, const Device& d, int context);
     void loader(std::string model);
     void startModel(const std::string& model);
+    bool launch(const std::string& model, std::string& err);
+    bool loadTokenizer(const std::string& model, std::string& err);
     Reply chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                   const std::function<void(const Delta&)>& onDelta);
     std::mutex lendMutex_;
@@ -89,26 +89,18 @@ private:
     std::atomic<bool> testing_{false}, testCancel_{false};
     std::string testModel_, testVision_;
     TestState test_;
-    bool launch(const std::string& model, const Plan& p, std::string& err);
-    int pickContext(const std::string& model, const std::string& vision, const std::string& backend, const Device* d);
-    void killProcess();
-    bool launchStrata(const std::string& model, std::string& err);
-    Reply chatStrata(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
-                     const std::function<void(const Delta&)>& onDelta);
     strata::Process strata_;
-    std::atomic<bool> strataOn_{false};
-    std::mutex strataTurn_;
+    std::atomic<bool> running_{false};
+    std::mutex turn_;                                  // the engine answers one request at a time
     qwen4::Tokenizer tok_;
     std::string tokFor_;
+    Family family_ = Family::Inkling;                  // of the loaded model
     std::mutex m_, startStop_;
     EngineInfo info_;
     std::thread th_;
     std::atomic<bool> abort_{false};
-    HANDLE process_ = nullptr, job_ = nullptr;
-    int port_ = 0;
-    std::string key_;
+    HANDLE job_ = nullptr;
     std::mutex devM_;
     std::vector<Device> devices_;
-    bool devicesKnown_ = false;
-    std::string devicesStamp_;
+    double devicesAt_ = 0;
 };

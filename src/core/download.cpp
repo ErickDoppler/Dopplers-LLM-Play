@@ -4,8 +4,6 @@
 #include <bcrypt.h>
 #include <cstdio>
 
-#define LLAMA_TAG "b12844"
-
 unsigned long long Pack::bytes() const { unsigned long long n = 0; for (auto& f : files) n += f.size; return n; }
 
 int cudaDriverMajor() {
@@ -25,35 +23,22 @@ int cudaDriverMajor() {
 }
 
 std::vector<Pack> catalog() {
-    const std::string gh = "https://github.com/ggml-org/llama.cpp/releases/download/" LLAMA_TAG "/";
     const std::string hf = "https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/resolve/main/";
+    const std::string strata = "https://github.com/Niko1221/Strata/releases/download/";
     std::vector<Pack> v;
-    {
-        Pack p; p.id = "engine"; p.label = "Engine (CPU and Vulkan)"; p.required = true; p.zip = true;
-        p.note = "llama.cpp " LLAMA_TAG ": runs on any processor and on NVIDIA, AMD and Intel graphics.";
-        p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cpu-x64.zip", "engine-cpu.zip", 25414178ull,
-                    "8d0c4c09d1cca80013fa850309579181b85df4d43909c933170fdebe36fab6f2"},
-                   {gh + "llama-" LLAMA_TAG "-bin-win-vulkan-x64.zip", "engine-vulkan.zip", 39399634ull,
-                    "d8d16d9d2ab25972aaf0f5d71303b85e834ed3f5065c0bf62a9f546ff3102285"}};
-        p.proof = {"runtime\\llama-server.exe", "runtime\\ggml-vulkan.dll"};
-        v.push_back(p);
-    }
     const int cuda = cudaDriverMajor();
-    if (cuda >= 1204) {
-        Pack p; p.id = "cuda"; p.label = "CUDA libraries (NVIDIA)"; p.zip = true;
-        p.note = "Faster on NVIDIA graphics cards. Optional.";
-        if (cuda >= 1305) {
-            p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cuda-13.5-x64.zip", "cuda.zip", 232567297ull,
-                        "6d8437a558a667c05e7b7600f7f2fd894881d8356a9142fe8d6394e7d278f5c8"},
-                       {gh + "cudart-llama-bin-win-cuda-13.5-x64.zip", "cudart.zip", 426314199ull,
-                        "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"}};
-            p.proof = {"runtime\\ggml-cuda.dll", "runtime\\cudart64_13.dll", "runtime\\cublas64_13.dll"};
+    // STRATA's engines run on NVIDIA graphics cards: the current build needs a driver with CUDA 13, an older one CUDA 12.
+    if (cuda >= 1200) {
+        Pack p; p.id = "engine"; p.label = "Engine for Inkling-2-Mini"; p.required = true; p.zip = true;
+        p.note = "STRATA (github.com/Niko1221/Strata, MIT), release v0.2.25. Needs an NVIDIA RTX card.";
+        if (cuda >= 1300) {
+            p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda13.tar.gz", "strata-inkling.tar.gz", 445987319ull,
+                        "e60431ab33d5bdb13f2380392cd8412097e3ba80a3aca1aaae61acb1e4db9b8e", "strata\\inkling"}};
+            p.proof = {"strata\\inkling\\strata-inkling.exe", "strata\\inkling\\cublas64_13.dll"};
         } else {
-            p.files = {{gh + "llama-" LLAMA_TAG "-bin-win-cuda-12.4-x64.zip", "cuda.zip", 371650092ull,
-                        "beeafcea1121bfe5c63d5a682b68f64b9d7a9e947e7cf161cf664b75e397f811"},
-                       {gh + "cudart-llama-bin-win-cuda-12.4-x64.zip", "cudart.zip", 391443627ull,
-                        "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"}};
-            p.proof = {"runtime\\ggml-cuda.dll", "runtime\\cudart64_12.dll", "runtime\\cublas64_12.dll"};
+            p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda12.tar.gz", "strata-inkling.tar.gz", 640701055ull,
+                        "239e74bf821e579799da8c64b2677fec7a8b88d6e2c41873e0e6de6ccfab59c7", "strata\\inkling"}};
+            p.proof = {"strata\\inkling\\strata-inkling.exe", "strata\\inkling\\cublas64_12.dll"};
         }
         v.push_back(p);
     }
@@ -66,39 +51,34 @@ std::vector<Pack> catalog() {
     }
     {
         Pack p; p.id = "vision"; p.label = "Inkling-2-Mini image input";
-        p.note = "Lets the model look at pictures. Optional.";
-        p.files = {{hf + "mmproj-Inkling-2-Mini-Q8_0.gguf", "mmproj-Inkling-2-Mini-Q8_0.gguf", 345910944ull,
-                    "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb"}};
+        p.note = "Lets Inkling look at pictures, for every Inkling build below. Optional.";
+        p.files = {{"https://huggingface.co/SC117/Inkling-2-Mini-abliterated-Strata/resolve/ae324ac3676b97a3f67b475ffc2534c7521ff7c4/Inkling-2-Mini-Vision.strata",
+                    "Inkling-2-Mini-Vision.strata", 636526592ull, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677"}};
         v.push_back(p);
     }
     // Third-party builds of the same model with its refusals removed. Fixed revisions, so the checksums stay right.
-    // Each comes with the picture input file of its repository.
     auto variant = [&](const char* id, const char* label, const char* by, const char* repo, const char* revision,
-                       const char* file, unsigned long long size, const char* sha,
-                       const char* vision, unsigned long long visionSize, const char* visionSha) {
+                       const char* file, unsigned long long size, const char* sha) {
         Pack p; p.id = id; p.label = label;
         p.note = std::string("Uncensored: a third-party build by ") + by + " with the model's refusals removed. It also follows harmful "
-                 "requests. Not made or checked by Thinking Machines Lab or by this app. With picture input. Optional.";
-        const std::string base = std::string("https://huggingface.co/") + repo + "/resolve/" + revision + "/";
-        p.files = {{base + file, file, size, sha}, {base + vision, vision, visionSize, visionSha}};
+                 "requests. Not made or checked by Thinking Machines Lab or by this app. Optional.";
+        p.files = {{std::string("https://huggingface.co/") + repo + "/resolve/" + revision + "/" + file, file, size, sha}};
         v.push_back(p);
     };
-    variant("model-atomic", "Inkling-2-Mini Uncensored, AtomicChat (Q4_K)", "AtomicChat", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
-            "08c8d66f208fc48bb0d801cd5374e38fc691cfd3", "Inkling-2-Mini-Uncensored-AD-Q4_K.gguf", 16525559776ull,
-            "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f",
-            "mmproj-Inkling-2-Mini-Uncensored-F16.gguf", 639348448ull, "5a72e0b6e2bef13c3f455f4edb85df0c752b92ff76ab46af879eae088163efe6");
     variant("model-abiray", "Inkling-2-Mini Uncensored, Abiray (IQ4_NL)", "Abiray (from OpenUncensored)", "Abiray/Inkling-2-Mini-Uncensored-GGUF",
             "4f86d37974746901ab40a9a34bcd309ca64a4c83", "Inkling-2-Mini-Uncensored-IQ4_NL.gguf", 14922756096ull,
-            "e6680ab9f97c4aadee065273ec063124d543c66708c0a7d64849c424c3dbdace",
-            "mmproj-Inkling-2-Mini-Uncensored-BF16.gguf", 641806496ull, "887d47ddd19cc6582b681a9bf5b80734e2453dd02f705b58f27481274df3cb87");
+            "e6680ab9f97c4aadee065273ec063124d543c66708c0a7d64849c424c3dbdace");
+    variant("model-atomic", "Inkling-2-Mini Uncensored, AtomicChat (Q4_K)", "AtomicChat", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+            "08c8d66f208fc48bb0d801cd5374e38fc691cfd3", "Inkling-2-Mini-Uncensored-AD-Q4_K.gguf", 16525559776ull,
+            "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f");
     variant("model-unbound", "Inkling-2-Mini Unbound v3.1, nokeepai (Q4_K_M)", "nokeepai", "nokeepai/Inkling-2-Mini-Unbound-GGUF",
             "6b0dba38f61bee699689542ec2a9a82750f04341", "Inkling-2-Mini-Unbound-v3.1-Q4_K_M.gguf", 17782517280ull,
-            "8234fa1ac69423f6370e4d32684b103b56286bb9ade33cdfd73fea1475ff99df",
-            "mmproj-Inkling-2-Mini-Q8_0.gguf", 345910944ull, "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb");
-    // Qwen4-35B-A3B runs on STRATA's engine, which needs an NVIDIA driver with CUDA 13 (580.65 or newer).
+            "8234fa1ac69423f6370e4d32684b103b56286bb9ade33cdfd73fea1475ff99df");
+
+// Qwen4-35B-A3B runs on STRATA's engine, which needs an NVIDIA driver with CUDA 13 (580.65 or newer).
     if (cuda >= 1300) {
-        Pack e; e.id = "strata"; e.label = "STRATA engine for Qwen4"; e.zip = true;
-        e.note = "github.com/Niko1221/Strata (MIT), release v0.2.28. Runs Qwen4 on NVIDIA graphics cards.";
+        Pack e; e.id = "strata"; e.label = "Engine for Qwen4"; e.zip = true;
+        e.note = "STRATA (github.com/Niko1221/Strata, MIT), release v0.2.28. Needs NVIDIA driver 580.65 or newer.";
         e.files = {{"https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-q4-lite-0.1.76-windows-x86_64-cuda-cuda13.tar.gz",
                     "strata-engine.tar.gz", 694722327ull, "df4486570b63dc66cbb3a29b83451cfe9e466b2e4e48a00359db33dafcdaa59a", "strata\\engine"}};
         e.proof = {"strata\\engine\\strata-q4-lite.exe", "strata\\engine\\strata-vision.exe", "strata\\engine\\cublas64_13.dll"};

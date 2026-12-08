@@ -17,9 +17,8 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
 1. Unpack this folder anywhere you can write to (not into Program Files) and keep it together.
 2. Run DopplersLLMPlay.exe. Windows may warn about an unknown publisher: the program is not signed.
 3. Settings opens by itself: download the engine and a model. NOTHING is downloaded until you press the button.
-   Engine 65 MB, Inkling-2-Mini model 17.6 GB, picture input 346 MB. Optional: CUDA libraries for NVIDIA cards,
-   the image engine and Stable Diffusion XL (about 7.4 GB).
-   You can also point Settings > Models to a .gguf model you already have.
+   Engine 0.45 GB, Inkling-2-Mini model 17.6 GB, picture input 0.64 GB. Optional: the image engine and Stable
+   Diffusion XL (about 7.4 GB).
 4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
 5. In the chat, "/image your description" sends your words straight to the picture generator.
 6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window
@@ -31,8 +30,8 @@ Updating: choose Exit in the tray menu, then copy the new folder over the old on
 
 Needs
 - Windows 10 (version 1803 or newer) or 11, 64-bit.
-- 32 GB of memory for Inkling-2-Mini.
-- Microsoft Visual C++ runtime:  https://aka.ms/vs/17/release/vc_redist.x64.exe
+- An NVIDIA RTX graphics card with a current driver. Without one the language models do not run (use release 0.6.0).
+- 32 GB of memory for Inkling-2-Mini, about 64 GB for Qwen4.
 - Microsoft Edge WebView2 Runtime (present on most PCs).
 
 Web access is off. Switch it on in Settings > Web access and add users in Settings > Users.

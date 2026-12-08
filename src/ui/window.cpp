@@ -315,7 +315,7 @@ std::string pickPath(const std::string& kind) {
         if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void**)&d)) && d) {
             DWORD o = 0;
             d->GetOptions(&o);
-            const COMDLG_FILTERSPEC model = {L"Model files (*.gguf)", L"*.gguf"}, cert = {L"Certificate files (*.pfx;*.p12)", L"*.pfx;*.p12"};
+            const COMDLG_FILTERSPEC model = {L"Model files (*.gguf;*.strata)", L"*.gguf;*.strata"}, cert = {L"Certificate files (*.pfx;*.p12)", L"*.pfx;*.p12"};
             if (kind == "model") d->SetFileTypes(1, &model);
             if (kind == "certificate") d->SetFileTypes(1, &cert);
             const COMDLG_FILTERSPEC image = {L"Image models (*.safetensors;*.ckpt;*.gguf)", L"*.safetensors;*.ckpt;*.gguf"}, program = {L"Programs (*.exe)", L"*.exe"};

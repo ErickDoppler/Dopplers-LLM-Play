@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
-# The model runs in llama.cpp's llama-server (downloaded by the app into DATA\runtime), so nothing is linked from it.
+# The models run in STRATA's engines (downloaded by the app into DATA\strata), so nothing is linked from them.
 # third_party/webview2 holds the Microsoft.Web.WebView2 NuGet package (header and loader DLL).
 file(GLOB_RECURSE PLAY_SRC CONFIGURE_DEPENDS src/*.cpp)
 add_executable(DopplersLLMPlay WIN32 ${PLAY_SRC} src/app.rc)
@@ -28,7 +28,7 @@ target_link_libraries(PlayUsers PRIVATE ws2_32 bcrypt shell32)
 
 # checks of the agent's tools: cmake --build build --target agent_test
 add_executable(agent_test EXCLUDE_FROM_ALL tests/agent_test.cpp src/core/agent.cpp src/core/media.cpp src/core/webget.cpp src/core/settings.cpp src/core/images.cpp
-               src/core/engine.cpp src/core/engine_strata.cpp src/core/strata.cpp src/core/qwen4.cpp src/core/download.cpp src/core/gguf.cpp src/core/gpumon.cpp src/core/loras.cpp src/util/sys.cpp)
+               src/core/engine.cpp src/core/engine_strata.cpp src/core/strata.cpp src/core/qwen4.cpp src/core/inkling.cpp src/core/download.cpp src/core/gguf.cpp src/core/gpumon.cpp src/core/loras.cpp src/util/sys.cpp)
 target_include_directories(agent_test PRIVATE src)
 target_compile_definitions(agent_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(agent_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
@@ -50,3 +50,11 @@ target_compile_definitions(qwen4_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_ME
 target_compile_options(qwen4_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(qwen4_test PRIVATE -static)
 target_link_libraries(qwen4_test PRIVATE normaliz bcrypt ole32 shell32 advapi32)
+
+# prints Inkling prompts as token numbers, to compare with a reference: cmake --build build --target inkling_test
+add_executable(inkling_test EXCLUDE_FROM_ALL tests/inkling_test.cpp src/core/inkling.cpp src/core/qwen4.cpp src/util/sys.cpp)
+target_include_directories(inkling_test PRIVATE src)
+target_compile_definitions(inkling_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(inkling_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+target_link_options(inkling_test PRIVATE -static)
+target_link_libraries(inkling_test PRIVATE normaliz bcrypt ole32 shell32 advapi32)

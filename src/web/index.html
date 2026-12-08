@@ -266,35 +266,29 @@ pre button.pvOpen{right:68px}
   <div class="field"><label>Thinking</label><select id="reasoning">
    <option value="auto">Automatic</option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option>
    <option value="medium">medium</option><option value="high">high</option><option value="xhigh">extra high</option><option value="max">max</option></select></div>
-  <div class="field"><label>Chats at once</label><input id="parallel" type="number" min="1" max="8" title="Takes effect after a restart of the app"></div>
   <div class="field"><label>Step limit</label><input id="agent_steps" type="number" min="1" max="200" title="Most tool steps in one answer"></div>
   <div class="field"><label>Command limit</label><input id="command_timeout" type="number" min="10" max="86400" title="Longest run time of one command, seconds"></div>
   <div class="field"><label>Web search</label><input id="search_url" title="Search address; the search words are added at the end"></div>
   <div class="field"><label>Close button</label><select id="tray"><option value="on">Hide in the system tray (also when minimised)</option><option value="off">Exit the app</option></select></div>
-  <div class="meta">"Chats at once" takes effect after a restart of the app.</div>
   <div class="meta" id="version"></div>
  </section>
 
  <section data-page="models">
   <div id="pcinfo" class="meta"></div>
-  <div id="vc" class="err"></div>
+  <div id="gpuwarn" class="err"></div>
   <h4>Language model</h4>
-  <div class="field"><label>Model file</label><input id="model" list="modelList" placeholder="File in MODEL, or a full path such as D:\Models\model.gguf" spellcheck="false">
+  <div class="field"><label>Model file</label><input id="model" list="modelList" placeholder="File in MODEL, or a full path such as D:\Models\model.gguf or .strata" spellcheck="false">
    <button type="button" id="modelBrowse">Browse...</button></div>
   <datalist id="modelList"></datalist>
-  <div class="field"><label>Vision file</label><input id="mmproj" placeholder="Empty = the matching mmproj file next to the model" spellcheck="false">
-   <button type="button" id="mmprojBrowse">Browse...</button></div>
+  <div class="field"><label>Vision file</label><input id="visionFile" placeholder="Empty = the matching -Vision.strata file" spellcheck="false">
+   <button type="button" id="visionBrowse">Browse...</button></div>
   <div class="right"><button id="modelTest">Test</button><button class="primary" id="modelUse">Use this model</button></div>
   <div id="testbox"></div>
-  <div class="field"><label>Run on</label><select id="backend">
-   <option value="auto">Automatic (CUDA, then Vulkan, then CPU)</option><option value="cuda">CUDA (NVIDIA)</option>
-   <option value="vulkan">Vulkan (any graphics)</option><option value="cpu">Processor only</option></select></div>
   <div class="field"><label>Context</label><select id="context">
-   <option value="0">Automatic (from free memory)</option><option value="8192">8 K</option><option value="16384">16 K</option>
+   <option value="0">Automatic</option><option value="8192">8 K</option><option value="16384">16 K</option>
    <option value="32768">32 K</option><option value="65536">64 K</option><option value="131072">128 K</option>
    <option value="262144">256 K</option><option value="524288">512 K</option></select></div>
   <div class="field"><label>Automatic limit</label><input id="context_max" type="number" min="8192" max="1048576" step="4096" title="Upper limit of the automatic context size"></div>
-  <div class="field"><label>CPU threads</label><input id="threads" type="number" min="0" max="256" title="0 = automatic"></div>
   <h4>Downloads</h4>
   <div id="packs"></div>
   <div id="dlbox"></div>
@@ -358,9 +352,8 @@ pre button.pvOpen{right:68px}
  </section>
 
  <section data-page="loratab">
-  <div class="meta" style="display:block">Files in <b>MODEL\LORAs</b>. Switched-on adapters are applied from top to bottom. <b>.gguf</b> files belong to the chat model<span id="loraImageNote">, the others to the built-in image generator</span>.</div>
+  <div class="meta" style="display:block">Files in <b>MODEL\LORAs</b>, for the built-in image generator. Switched-on adapters are applied from top to bottom.</div>
   <div class="right"><button id="loraRefresh">Refresh list</button></div>
-  <h4>Chat model</h4><div id="loraChat"></div>
   <div id="loraImageBox"><h4>Built-in image generator</h4><div id="loraImage"></div></div>
  </section>
 
@@ -1051,10 +1044,10 @@ function renderState() {
   const e = state.engine, st = $("status");
   st.textContent = "";
   st.append(el("span", "dot " + e.phase));
-  const short = n => n.replace(/\.gguf$/i, "");
+  const short = n => n.replace(/\.(gguf|strata)$/i, "");
   let t = "Model not loaded";
-  if (e.phase === "starting") t = "Loading " + short(e.model) + (e.backend ? " on " + e.backend.toUpperCase() : "") + "...";
-  if (e.phase === "ready") t = short(e.model) + (e.backend ? " · " + e.backend.toUpperCase() : "") + (e.context ? " · context " + Math.round(e.context / 1024) + " K" : "") + (e.vision ? " · sees pictures" : "");
+  if (e.phase === "starting") t = "Loading " + short(e.model) + "...";
+  if (e.phase === "ready") t = short(e.model) + (e.context ? " · context " + Math.round(e.context / 1024) + " K" : "") + (e.vision ? " · sees pictures" : "");
   if (e.phase === "failed") t = e.error;
   if (state.setup && !state.setup.ready) t = "Setup needed: open Settings";
   st.append(t); st.title = t;
@@ -1082,7 +1075,7 @@ function renderModelPick() {
   const key = list.join("|");
   if (pick.dataset.key !== key) {
     pick.dataset.key = key; pick.textContent = "";
-    for (const m of list) { const o = el("option", "", m.split(/[\\/]/).pop().replace(/\.gguf$/i, "")); o.value = m; pick.append(o); }
+    for (const m of list) { const o = el("option", "", m.split(/[\\/]/).pop().replace(/\.(gguf|strata)$/i, "")); o.value = m; pick.append(o); }
   }
   pick.value = s.model;
   pick.disabled = state.tasks.length > 0 || s.test.running;
@@ -1111,9 +1104,9 @@ function show(id, value) {
   if (e.dataset.last !== v && document.activeElement !== e) { e.value = v; e.dataset.last = v; }
 }
 const redraw = (box, data) => { const k = JSON.stringify(data); if (box.dataset.key === k) return false; box.dataset.key = k; box.textContent = ""; return true; };
-const NUMBERS = ["krea_lora_strength", "krea_steps", "krea_cfg", "image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "threads", "parallel", "agent_steps", "command_timeout", "anonymous_max_tokens"];
-const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
-               "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_enhance",
+const NUMBERS = ["krea_lora_strength", "krea_steps", "krea_cfg", "image_steps", "image_cfg", "anonymous_images", "context", "context_max", "web_port", "agent_steps", "command_timeout", "anonymous_max_tokens"];
+const PLAIN = ["reasoning", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max",
+               "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
 function downloadTotal() {
   const packs = state.setup.packs, ids = new Set([...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value));
@@ -1126,11 +1119,7 @@ function renderSetup() {
   if (!s) return;
   $("pcinfo").textContent = "Memory " + s.ramGB.toFixed(0) + " GB (" + s.freeGB.toFixed(0) + " GB free). Graphics: " +
     (s.devices.length ? s.devices.map(d => d.id + " " + d.name).join(", ") : "none found yet");
-  $("vc").textContent = "";
-  if (s.vcMissing) {
-    const a = el("a", "", "Download it from Microsoft"); a.href = "https://aka.ms/vs/17/release/vc_redist.x64.exe"; a.target = "_blank"; a.style.color = "var(--acc)";
-    $("vc").append("The engine needs the Microsoft Visual C++ runtime, which is missing. ", a);
-  }
+  $("gpuwarn").textContent = s.noGpu ? "No supported graphics card was found. The language models need an NVIDIA RTX card with a current driver." : "";
   const box = $("packs");
   if (redraw(box, s.packs.map(p => p.id + p.installed))) {
     for (const p of s.packs) {
@@ -1153,7 +1142,7 @@ function renderSetup() {
 
   for (const id of PLAIN) show(id, s.settings[id]);
   $("version").textContent = "Dopplers LLM Play " + s.version;
-  show("model", s.settings.model || s.model); show("mmproj", s.settings.mmproj);
+  show("model", s.settings.model || s.model); show("visionFile", s.settings.vision);
   const list = $("modelList");
   if (redraw(list, s.models)) for (const m of s.models) { const o = el("option"); o.value = m; list.append(o); }
   const theirs = $("anonymous_model");
@@ -1164,7 +1153,7 @@ function renderSetup() {
   show("anonymous_model", s.settings.anonymous_model);
   // only what is in use is shown: without the built-in generator its settings, adapters and downloads go
   const sd = s.settings.image_internal !== "off";
-  $("builtin").hidden = !sd; $("loraImageBox").hidden = !sd; $("loraImageNote").hidden = !sd;
+  $("builtin").hidden = !sd; $("loraImageBox").hidden = !sd;
   $("krea").hidden = sd && s.settings.image_tool === "internal";
   $("image_tool").querySelector("[value=internal]").hidden = !sd;
   if (!sd && s.settings.image_tool === "internal") $("image_tool").value = "bakery";
@@ -1197,8 +1186,8 @@ function renderSetup() {
   }
   $("imageTest").textContent = im.testRunning ? "Stop test" : "Test";
   $("imageTest").dataset.running = im.testRunning ? "1" : "";
-  for (const [box, isChat] of [[$("loraChat"), true], [$("loraImage"), false]]) {
-    const list = s.loras.filter(l => l.chat === isChat);
+  for (const box of [$("loraImage")]) {
+    const list = s.loras;
     if (box.contains(document.activeElement) && document.activeElement.type === "number") continue;
     if (!redraw(box, list)) continue;
     if (!list.length) box.append(el("div", "meta", "No files yet."));
@@ -1416,17 +1405,17 @@ const browse = (id, kind, then) => async () => {
   try { const j = await post("/api/browse", { kind }); if (j.path) { $(id).value = j.path; if (then) $(id).onchange(); } } catch (e) { tell(e.message); }
 };
 $("modelBrowse").onclick = browse("model", "model");
-$("mmprojBrowse").onclick = browse("mmproj", "model");
+$("visionBrowse").onclick = browse("visionFile", "model");
 $("pfxBrowse").onclick = browse("tls_pfx", "certificate", true);
 // paths pasted from Explorer come in quotes
-const modelFields = () => ({ model: $("model").value.trim().replace(/^"|"$/g, ""), mmproj: $("mmproj").value.trim().replace(/^"|"$/g, "") });
+const modelFields = () => ({ model: $("model").value.trim().replace(/^"|"$/g, ""), vision: $("visionFile").value.trim().replace(/^"|"$/g, "") });
 $("modelTest").onclick = act(async () => {
   if ($("modelTest").dataset.running) return post("/api/model/stop");
   await post("/api/model/test", modelFields());
 });
 $("modelUse").onclick = act(async () => {
   await post("/api/settings", modelFields());
-  $("model").dataset.last = $("mmproj").dataset.last = "?";
+  $("model").dataset.last = $("visionFile").dataset.last = "?";
   await tell("The model is chosen. It loads with the next message.");
 });
 $("userForm").onsubmit = act(async e => {
@@ -1443,7 +1432,7 @@ $("imageTest").onclick = act(() => post($("imageTest").dataset.running ? "/api/i
 $("kreaProgram").onclick = () => tab("mediatab");
 for (const [button, field] of [["kreaModelBrowse", "krea_model"], ["kreaLoraBrowse", "krea_lora"]])
   $(button).onclick = act(async () => { const p = (await post("/api/browse", { kind: "image" })).path; if (p) await post("/api/settings", { [field]: p }); });
-$("loraRefresh").onclick = () => { delete $("loraChat").dataset.key; delete $("loraImage").dataset.key; poll(); };
+$("loraRefresh").onclick = () => { delete $("loraImage").dataset.key; poll(); };
 $("theme").onclick = () => setTheme(theme() === "light" ? "dark" : "light");
 $("themeSel").onchange = () => setTheme($("themeSel").value);
 $("login").onclick = act(async () => {

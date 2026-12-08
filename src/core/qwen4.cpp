@@ -96,6 +96,69 @@ std::vector<std::string> split(const std::string& s) {
     return out;
 }
 
+// ---------------- the o200k pre-tokenizer (Inkling): words are split where the letter case changes
+// [^\r\n\p{L}\p{N}]?U*L+(contraction)?|[^\r\n\p{L}\p{N}]?U+L*(contraction)?|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|
+// \s*[\r\n]+|\s+(?!\S)|\s+   where U is [Lu Lt Lm Lo M] and L is [Ll Lm Lo M]
+std::vector<std::string> splitCased(const std::string& s) {
+    struct C { Kind k; size_t at; unsigned cp; bool upper, lower; };      // a letter with neither case counts as both
+    std::vector<C> c;
+    for (size_t i = 0; i < s.size();) {
+        const size_t at = i;
+        const unsigned cp = next(s, i);
+        C x = {kind(cp), at, cp, false, false};
+        if (x.k == Kind::Letter) {
+            if (cp < 128) { x.upper = isupper((int)cp) != 0; x.lower = !x.upper; }
+            else {
+                WORD type = 0;
+                if (cp < 0x10000) { const wchar_t w = (wchar_t)cp; GetStringTypeW(CT_CTYPE1, &w, 1, &type); }
+                x.upper = !(type & C1_LOWER) || (type & C1_UPPER);
+                x.lower = !(type & C1_UPPER) || (type & C1_LOWER);
+            }
+        }
+        c.push_back(x);
+    }
+    c.push_back({Kind::Space, s.size(), 0, false, false});
+    const size_t n = c.size() - 1;
+    std::vector<std::string> out;
+    auto white = [&](size_t i) { return i < n && (c[i].k == Kind::Space || c[i].k == Kind::Newline); };
+    auto other = [&](size_t i) { return i < n && c[i].k == Kind::Other; };
+    auto letter = [&](size_t i) { return i < n && c[i].k == Kind::Letter; };
+    for (size_t i = 0; i < n;) {
+        size_t e = i;
+        size_t p = i;
+        if (c[p].k != Kind::Newline && c[p].k != Kind::Letter && c[p].k != Kind::Number && letter(p + 1)) p++;
+        if (letter(p)) {
+            size_t run = p, both = 0;                        // run: U*; both: just after its last uncased letter
+            while (letter(run) && c[run].upper) { if (c[run].lower) both = run + 1; run++; }
+            if (letter(run) && c[run].lower) { while (letter(run) && c[run].lower) run++; e = run; }
+            else e = both ? both : run;
+            if (e + 1 < n && c[e].cp == '\'') {              // contractions
+                const unsigned a = c[e + 1].cp | 32, b = e + 2 < n ? c[e + 2].cp | 32 : 0;
+                if (a == 's' || a == 't' || a == 'm' || a == 'd') e += 2;
+                else if ((a == 'r' && b == 'e') || (a == 'v' && b == 'e') || (a == 'l' && b == 'l')) e += 3;
+            }
+        }
+        if (e == i && c[i].k == Kind::Number) { e = i; while (e < n && e < i + 3 && c[e].k == Kind::Number) e++; }
+        if (e == i) {
+            const size_t q0 = c[i].cp == ' ' && other(i + 1) ? i + 1 : i;
+            if (other(q0)) { size_t q = q0; while (other(q)) q++; while (q < n && (c[q].k == Kind::Newline || c[q].cp == '/')) q++; e = q; }
+        }
+        if (e == i && white(i)) {
+            size_t q = i;
+            while (white(q)) q++;
+            size_t lastNewline = 0;
+            for (size_t k = i; k < q; k++) if (c[k].k == Kind::Newline) lastNewline = k + 1;
+            if (lastNewline) e = lastNewline;
+            else if (q == n || q - i == 1) e = q;
+            else e = q - 1;
+        }
+        if (e == i) e = i + 1;
+        out.push_back(s.substr(c[i].at, c[e].at - c[i].at));
+        i = e;
+    }
+    return out;
+}
+
 // ---------------- JSON the way the template's tojson writes it: ", " and ": " between things
 void spaced(std::string& o, const Json& j) {
     if (j.t == Json::Arr) {
@@ -119,6 +182,10 @@ bool Tokenizer::load(const std::string& file, std::string& err) {
     const Json j = Json::parse(text, &ok);
     const Json& model = j.get("model");
     if (!ok || model.get("vocab").t != Json::Obj) { err = "the tokenizer file cannot be read: " + file; return false; }
+    // how this model cuts text into words, and whether it normalises it first: as the file says
+    cased_ = j.get("pre_tokenizer").dump().find("p{Lu}") != std::string::npos;
+    normalised_ = !j.get("normalizer").isNull();
+    vocab_.clear(); specials_.clear(); ranks_.clear(); cache_.clear();
     // the printable stand-ins byte-level BPE uses for the 256 bytes
     {
         int extra = 0;
@@ -202,7 +269,8 @@ void Tokenizer::word(const std::string& piece, std::vector<int>& out) const {
 }
 
 void Tokenizer::encode(const std::string& text, std::vector<int>& out) const {
-    for (auto& piece : split(nfc(text))) word(piece, out);
+    const std::string plain = normalised_ ? nfc(text) : text;
+    for (auto& piece : cased_ ? splitCased(plain) : split(plain)) word(piece, out);
 }
 
 // ================================================================ prompt

@@ -140,3 +140,11 @@ Dopplers-LLM-Play\
   llama.cpp stays for every `.gguf`.
 * The engine, shared files and the three pack sizes are in Settings > Models > Downloads; a pack brings what it needs.
 * Not done: monitor page, context ring in the new form, OpenAI/Anthropic-compatible API, other STRATA model families.
+
+## STRATA only (2026-12-08, branch strata-only, not released)
+Replaces the first decisions above about llama.cpp, backends and "any .gguf".
+* llama.cpp is gone. STRATA's `strata-inkling` runs Inkling-2-Mini (`.gguf` and `.strata`), `strata-q4-lite` runs Qwen4.
+  The prompt and reply formats are in `inkling.cpp` and `qwen4.cpp`; Inkling's prompts were checked token for token
+  against llama.cpp b12844 before it was removed (only difference: control tokens typed into a message stay plain text).
+* NVIDIA only (STRATA also has AMD and Intel Arc builds: not wired up, not tested).
+* One answer at a time. No chat-model LoRAs. Picture input needs STRATA's `.strata` vision file, not `mmproj`.

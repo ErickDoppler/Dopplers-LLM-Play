@@ -171,9 +171,11 @@ Json setupJson() {
         bool usable = inst;                  // a model is not ready without what it needs
         for (auto& n : p.needs) for (auto& q : catalog()) if (q.id == n && !packInstalled(q)) usable = false;
         // The required model counts as present when any other model file is there,
-        // and llama.cpp is not needed when the model runs on STRATA's engine.
-        const bool needed = p.required && !(p.id == "model" && !e.chosenModel().empty()) &&
-                            !(p.id == "engine" && Engine::isStrata(e.chosenModel()) && !Engine::strataExe().empty());
+        // and the Inkling engine is not needed when a Qwen4 model has its own.
+        const std::string chosen = e.chosenModel();
+        const bool needed = p.required && !(p.id == "model" && !chosen.empty()) &&
+                            !(p.id == "engine" && !chosen.empty() && Engine::family(chosen) == Engine::Family::Qwen4 &&
+                              !Engine::engineExe(Engine::Family::Qwen4).empty());
         if (needed && !inst) ready = false;
         Json o = Json::object();
         o["id"] = p.id; o["label"] = p.label; o["note"] = p.note; o["size"] = sys::humanSize(p.bytes());
@@ -187,7 +189,7 @@ Json setupJson() {
         o["installed"] = usable; o["required"] = needed;
         packs.push(o);
     }
-    setup["packs"] = packs; setup["ready"] = ready;
+    setup["packs"] = packs; setup["ready"] = ready && cudaDriverMajor() >= 1200;
     const DownloadState d = Downloader::get().state();
     Json dl = Json::object();
     dl["running"] = d.running; dl["failed"] = d.failed; dl["done"] = d.done; dl["phase"] = d.phase; dl["file"] = d.file;
@@ -201,16 +203,12 @@ Json setupJson() {
         Json o = Json::object(); o["id"] = x.id; o["name"] = x.name; o["mb"] = (double)x.totalMiB; devs.push(o);
     }
     setup["devices"] = devs;
+    setup["noGpu"] = cudaDriverMajor() < 1200;
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     setup["ramGB"] = ms.ullTotalPhys / 1073741824.0; setup["freeGB"] = ms.ullAvailPhys / 1073741824.0;
-    wchar_t sysdir[MAX_PATH]; GetSystemDirectoryW(sysdir, MAX_PATH);
-    bool vc = true;
-    for (const char* n : {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"})
-        vc = vc && (sys::exists(sys::narrow(sysdir) + "\\" + n) || sys::exists(sys::join(sys::runtimeDir(), n)));
-    setup["vcMissing"] = !vc;
     Json set = Json::object();
-    for (const char* k : {"backend", "reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "anonymous_model", "model", "mmproj", "search_url"}) set[k] = st.str(k);
-    for (const char* k : {"context", "context_max", "threads", "parallel", "agent_steps", "command_timeout", "web_port", "anonymous_max_tokens"}) set[k] = st.num(k);
+    for (const char* k : {"reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "anonymous_model", "model", "vision", "search_url"}) set[k] = st.str(k);
+    for (const char* k : {"context", "context_max", "agent_steps", "command_timeout", "web_port", "anonymous_max_tokens"}) set[k] = st.num(k);
     set["has_pfx_password"] = !st.str("tls_pfx_password").empty();
     setup["settings"] = set;
     const TestState t = e.testState();
@@ -236,7 +234,7 @@ Json setupJson() {
     md["bakery"] = sys::toUtf8(f.bakeryNote); md["curtain"] = sys::toUtf8(f.curtainNote);
     setup["media"] = md;
     Json lr = Json::array();
-    for (auto& l : loras::list()) { Json o = Json::object(); o["file"] = sys::toUtf8(l.file); o["chat"] = l.chat; o["enabled"] = l.enabled; o["weight"] = l.weight; lr.push(o); }
+    for (auto& l : loras::list()) { Json o = Json::object(); o["file"] = sys::toUtf8(l.file); o["enabled"] = l.enabled; o["weight"] = l.weight; lr.push(o); }
     setup["loras"] = lr;
     setup["tools"] = agent::allowedToolsJson();
     return setup;
@@ -585,7 +583,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (r.path == "/api/theme") { setDarkTitle(b.boolean("dark", true)); json(s, done); return; }
     if (r.path == "/api/model/test") {
         if (chats.anyBusy()) { fail(s, "wait until the running answers are finished"); return; }
-        if (!Engine::get().startTest(sys::trim(b.str("model")), sys::trim(b.str("mmproj")), err)) fail(s, err); else json(s, done);
+        if (!Engine::get().startTest(sys::trim(b.str("model")), sys::trim(b.str("vision")), err)) fail(s, err); else json(s, done);
         return;
     }
     if (r.path == "/api/model/use") {                       // switches to another model file and loads it
@@ -594,7 +592,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (chats.anyBusy() || Engine::get().testState().running) { fail(s, "wait until the running tasks are finished"); return; }
         if (model != Engine::get().chosenModel()) {
             Engine::get().stop();
-            st.set("mmproj", "");                             // the matching picture input file is found by itself
+            st.set("vision", "");                             // the matching picture input file is found by itself
             st.set("model", model);
         }
         Engine::get().start();
@@ -608,11 +606,10 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     }
     if (r.path == "/api/image/stop") { images::stopTest(); json(s, done); return; }
     if (r.path == "/api/lora") {
-        bool chatKind = false, ok = false;
-        if (b.str("action") == "move") ok = loras::move(b.str("file"), b.integer("step", 1) < 0 ? -1 : 1, chatKind);
-        else ok = loras::change(b.str("file"), b.boolean("enabled", false), b.num("weight", 1.0), chatKind);
+        bool ok = false;
+        if (b.str("action") == "move") ok = loras::move(b.str("file"), b.integer("step", 1) < 0 ? -1 : 1);
+        else ok = loras::change(b.str("file"), b.boolean("enabled", false), b.num("weight", 1.0));
         if (!ok) { fail(s, "this LoRA is not there any more"); return; }
-        if (chatKind && !Engine::get().testState().running) Engine::get().stop();      // adapters load with the model
         json(s, done); return;
     }
     if (r.path == "/api/user") {
@@ -647,8 +644,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             const int v = b.integer("web_port", 0);
             if (v < 1 || v > 65535 || v == desktop_.port) { fail(s, "choose a port between 1 and 65535 that the app does not use itself"); return; }
         }
-        const std::string model = sys::trim(b.str("model")), mmproj = sys::trim(b.str("mmproj"));
-        for (const std::string& f : {model, mmproj})
+        const std::string model = sys::trim(b.str("model")), vision = sys::trim(b.str("vision"));
+        for (const std::string& f : {model, vision})
             if (!f.empty() && (!sys::exists(Engine::modelPath(f)) || sys::isDir(Engine::modelPath(f)))) { fail(s, "there is no such file: " + f); return; }
         const std::string theirs = sys::trim(b.str("anonymous_model"));
         if (!theirs.empty() && theirs != "same" && (!sys::exists(Engine::modelPath(theirs)) || sys::isDir(Engine::modelPath(theirs)))) { fail(s, "there is no such file: " + theirs); return; }
@@ -672,15 +669,12 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         auto number = [&](const char* key, int low, int high, bool* flag) {
             if (b.has(key)) apply(key, std::to_string(std::max(low, std::min(high, b.integer(key, low)))), flag);
         };
-        oneOf("backend", {"auto", "cuda", "vulkan", "cpu"}, &reload);
         oneOf("reasoning", {"auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"}, nullptr);
         oneOf("web", {"off", "local", "network"}, &webChanged);
         oneOf("web_tls", {"on", "off"}, &webChanged);
         oneOf("anonymous", {"on", "off"}, nullptr);
         number("web_port", 1, 65535, &webChanged);
         number("context_max", 8192, 1048576, &reload);
-        number("threads", 0, 256, &reload);
-        number("parallel", 1, 8, nullptr);
         number("agent_steps", 1, 200, nullptr);
         number("command_timeout", 10, 86400, nullptr);
         number("anonymous_max_tokens", 256, 131072, nullptr);
@@ -711,7 +705,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (b.has("tls_pfx")) apply("tls_pfx", pfx, &webChanged);
         if (!b.str("tls_pfx_password").empty()) apply("tls_pfx_password", b.str("tls_pfx_password"), &webChanged);
         if (b.has("model")) apply("model", model, &reload);
-        if (b.has("mmproj")) apply("mmproj", mmproj, &reload);
+        if (b.has("vision")) apply("vision", vision, &reload);
         if (reload && !Engine::get().testState().running) Engine::get().stop();
         if (webChanged) restart_ = true;
         json(s, done); return;

@@ -109,7 +109,7 @@ void Chats::start() {
     sys::removeTree(sys::join(sys::outputDir(), "anonymous"));      // anonymous files never outlive the app
     sys::makeDirs(sys::join(userDir("default"), "chats"));
     sys::makeDirs(sys::join(sys::outputDir(), "anonymous"));
-    parallel_ = std::max(1, std::min(8, Settings::get().num("parallel")));
+    parallel_ = 1;                          // the engine answers one request at a time
     dispatcher_ = std::thread([this] { dispatch(); });
 }
 
@@ -590,8 +590,8 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc, const Engi
             }
         }
         Json o = Json::object(); o["role"] = role;
-        // Qwen4 keeps its earlier thinking; sending it back lets STRATA continue instead of reading everything again
-        if (role == "assistant" && Engine::isStrata(loaded.model) && !m.str("thought").empty()) o["reasoning_content"] = m.str("thought");
+        // sending the earlier thinking back lets the engine continue instead of reading everything again
+        if (role == "assistant" && !m.str("thought").empty()) o["reasoning_content"] = m.str("thought");
         if (images.empty()) o["content"] = text;
         else {
             Json parts = Json::array();
@@ -724,7 +724,7 @@ void Chats::answerJob(const JobPtr& job) {
             messages = assemble();
         }
         std::string effort = job->reasoning.empty() ? Settings::get().str("reasoning") : job->reasoning;
-        if (effort == "auto" || effort.empty()) effort = loaded.backend == "cpu" ? "low" : "medium";
+        if (effort == "auto" || effort.empty()) effort = "medium";
         const int limit = anonymous(job->user) ? std::max(256, Settings::get().num("anonymous_max_tokens")) : std::max(4096, context / 2);
         const int steps = job->trusted ? std::max(1, std::min(200, Settings::get().num("agent_steps"))) : 4;
         bool retried = false;

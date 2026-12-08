@@ -26,6 +26,7 @@ private:
     std::vector<std::string> bytes_;
     std::string byteChar_[256];
     mutable std::unordered_map<std::string, std::vector<int>> cache_;
+    bool cased_ = false, normalised_ = true;
 };
 
 struct Prompt {

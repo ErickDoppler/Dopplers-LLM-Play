@@ -41,7 +41,6 @@ std::string join(const std::string& a, const std::string& b) {
 std::string dataDir() { return join(exeDir(), "DATA"); }
 std::string modelDir() { return join(exeDir(), "MODEL"); }
 std::string outputDir() { return join(exeDir(), "OUTPUT"); }
-std::string runtimeDir() { return join(dataDir(), "runtime"); }
 std::string fileName(const std::string& p) {
     size_t k = p.find_last_of("\\/");
     return k == std::string::npos ? p : p.substr(k + 1);
