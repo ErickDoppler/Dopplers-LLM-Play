@@ -46,8 +46,8 @@ Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) an
 
 ## Status: STRATA only (not yet released)
 Release 0.6.0 is the last one that also ran llama.cpp (any `.gguf`, CPU, Vulkan): use it for PCs without an NVIDIA card.
-Tested on one PC (RTX 3080 Ti): chat, thinking, file tools, and the uncensored AtomicChat and Abiray builds.
-**Inkling picture input with its new file has not been tested yet.** See [docs/SPEC.md](docs/SPEC.md).
+Tested on one PC (RTX 3080 Ti): chat, thinking, file tools, picture input (standard model), and the uncensored AtomicChat
+and Abiray builds. With less than 24 GB of graphics memory Inkling reads pictures on the processor. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Install
 1. Download `DopplersLLMPlay-<version>-win64.zip` from the **Releases** page and unpack it anywhere you can write to.
