@@ -41,7 +41,8 @@ Option A keeps llama.cpp for every other `.gguf` (Inkling, the uncensored builds
 | Vision `.strata` | 0.89 GB | pictures (not yet measured by STRATA with these packs) |
 | Engine, Windows CUDA 13 | 0.69 GB | `strata-q4-lite-0.1.76-windows-x86_64-cuda-cuda13.tar.gz` from the GitHub release |
 
-This PC: RTX 3080 Ti 12 GB, 128 GB RAM (65 GB free at the time), NVMe, 2.8 TB free on E:.
+This PC: RTX 3080 Ti 12 GB, 128 GB RAM (65 GB free at the time), 2.8 TB free on E:. E: is a **hard drive** (Seagate
+20 TB), not NVMe: it does not change speed once the model is in RAM, but it slows loading.
 
 ## Speed settings to measure
 Published by others, not measured here. RTX 4070 12 GB, Linux, Unsloth UD-Q4_K_XL:
@@ -142,6 +143,28 @@ card decides the speed, so a smaller pack is the main remaining lever.
 **Not tried yet:** the 4-bit Unsloth GGUF the videos used (STRATA needs it converted with
 their Python tools) and llama.cpp with its expert cache. Loading takes about 2 minutes each time; not investigated.
 One picture took 12 s to encode in one run (1.2 s in another); watch it.
+
+## ComfyUI, for comparison (2026-12-08): much slower
+ComfyUI has no released Qwen4 support. Tried: the unfinished `qwen4` branch of Comfy-Org/ComfyUI (commit `c3cc46c`)
+with its workflow `example_workflows/llm_qwen4_text_gen.json`, in a separate copy at
+`E:\PROJECTS\DESKTOP\ComfyUI-Qwen4`; weights `slugger2333/Qwen4-35B-A3B-FP8-Abliterated` (56 GiB).
+
+| | ComfyUI | STRATA Balanced | STRATA Compact |
+|---|---|---|---|
+| Answer, tok/s | **0.6** | 42 | 123 |
+| Reading a 14.6K prompt, tok/s | 84 | 1286 | 1901 |
+
+Needed to make it run at all (both in the copy only):
+1. `convert_fp8.py`: the download scales its FP8 experts in 128x128 blocks, which ComfyUI cannot read; they were
+   re-scaled to one scale per expert (relative error up to 2.7 %) and merged with tokenizer and config into one file.
+2. The branch crashed at the third token: its layer prefetch copies the 20 GB n-gram table to the card. Fixed by
+   marking the table host-only (`comfy/text_encoders/qwen4.py`, `comfy/model_prefetch.py`).
+
+MTP "auto" made no real difference. **Why it is slow:** every token, the card receives the weights of every layer,
+all 256 experts of each, although 8 or 9 are used (`bank_resident` in `comfy/text_encoders/llama.py`). Measured while
+answering: about 33 GB/s into the card without pause, 1.7 s per token. STRATA keeps the much-used experts on the card
+and sends only what a token needs. The first run was also slowed by reading from the hard drive (about 100 s a token
+until the file was in RAM).
 
 ## Ideas to bring over
 1. **Preview window** beside the chat: HTML, SVG, Markdown, tables and code the model makes, shown live in a sandbox,
