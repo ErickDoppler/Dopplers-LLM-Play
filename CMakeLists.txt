@@ -35,6 +35,14 @@ target_compile_options(agent_test PRIVATE -Wall -Wextra -Wno-missing-field-initi
 target_link_options(agent_test PRIVATE -municode -static)
 target_link_libraries(agent_test PRIVATE normaliz ws2_32 winhttp bcrypt ole32 shell32 uuid dxgi pdh windowscodecs advapi32)
 
+# runs the STRATA engine through the app's own code, for checks and speed: cmake --build build --target strata_bench
+add_executable(strata_bench EXCLUDE_FROM_ALL tests/strata_bench.cpp src/core/strata.cpp src/core/qwen4.cpp src/util/sys.cpp)
+target_include_directories(strata_bench PRIVATE src)
+target_compile_definitions(strata_bench PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(strata_bench PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+target_link_options(strata_bench PRIVATE -static)
+target_link_libraries(strata_bench PRIVATE ws2_32 normaliz bcrypt ole32 shell32 advapi32)
+
 # checks of the Qwen4 tokenizer, prompt and answer reading: cmake --build build --target qwen4_test
 add_executable(qwen4_test EXCLUDE_FROM_ALL tests/qwen4_test.cpp src/core/qwen4.cpp src/util/sys.cpp)
 target_include_directories(qwen4_test PRIVATE src)

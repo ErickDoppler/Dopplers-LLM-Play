@@ -95,6 +95,39 @@ RadixArk's DFlash2 drafter needs SGLang and the NVFP4 model; STRATA's DFlash2 pa
 [STRATA v0.2.28](https://github.com/Niko1221/Strata/releases/tag/v0.2.28), videos
 [1](https://www.youtube.com/watch?v=hHgydmiZf4M) and [2](https://www.youtube.com/watch?v=IDbTaNZjEfA).
 
+## Measured on this PC (2026-12-08)
+RTX 3080 Ti 12 GB, Ryzen 9 5950X, 128 GB RAM, Windows 10, driver 621.01, engine 0.1.76, 64K context, int8 cache,
+picture reader loaded. `tests/strata_bench.cpp`, greedy, one run per setting (repeats differ by up to about 15 %).
+Columns: tokens per second for a free-text answer, for writing a program out again, and for reading a 14.6K prompt.
+
+| Pack | Setting | Chat | Code | Read |
+|---|---|---|---|---|
+| Ultra | MTP 2 drafts, chunk 256 (old default) | 21.8 / 21.0 | 36.6 / 43.3 | 206 / 262 |
+| Ultra | MTP off | 28.5 | 47.8 | 242 |
+| Ultra | MTP 1 / 3 drafts | 23.6 / 17.3 | 43.2 / 41.3 | 244 / 270 |
+| Ultra | fp16 cache / no picture reader | 20.4 / 17.2 | 43.6 / 37.4 | 255 / 243 |
+| Ultra | lookup drafting with MTP / without | 17.6 / 28.9 | 32.9 / 48.3 | 266 / 248 |
+| Ultra | chunk 1024 | 19.4 | 37.9 | 573 |
+| Ultra | fast mode, MTP 2 | 32.0 | 62.3 | 313 |
+| Ultra | fast, MTP off, chunk 256 / 1024 / 2048 | 32.2 / 31.5 / 30.8 | 51.1 / 50.1 / 48.9 | 324 / 996 / 1341 |
+| Ultra | fast, MTP 2, chunk 1024 | 30.7 | 55.5 | 907 |
+| Balanced | old default | 32.8 | 43.1 | 266 |
+| Balanced | fast, MTP 2, chunk 256 | 42.2 | 84.4 | 432 |
+| Balanced | fast, MTP off, chunk 1024 | 41.2 | 65.8 | 1527 |
+| Balanced | fast, MTP 2, chunk 1024 | 39.1 | 75.5 | 1291 |
+| Balanced | **fast, MTP 1, chunk 1024 (new default)** | **42.1** | **70.8** | **1286** |
+
+Through the app, after warming up, Balanced answered at 52–55 tok/s (tool calls, saved file, 99 % of the earlier chat
+reused). Answers, thinking, tool calls and picture reading were correct in fast mode.
+
+**Why the card does not reach its power limit:** only 20–30 % of the experts fit on it; the rest come from RAM over the
+bus while the engine's one processor thread waits (`--threads` is ignored). 215–285 W while working. The share on the
+card decides the speed, so a smaller pack is the main remaining lever.
+
+**Not tried yet:** the Compact pack (11.5 GB); the 4-bit Unsloth GGUF the videos used (STRATA needs it converted with
+their Python tools) and llama.cpp with its expert cache. Loading takes about 2 minutes each time; not investigated.
+One picture took 12 s to encode in one run (1.2 s in another); watch it.
+
 ## Ideas to bring over
 1. **Preview window** beside the chat: HTML, SVG, Markdown, tables and code the model makes, shown live in a sandbox,
    with resize, reload and full screen. File cards in the answer with **Open**.

@@ -72,10 +72,15 @@ bool Engine::launchStrata(const std::string& model, std::string& err) {
     int context = st.num("context") > 0 ? st.num("context") : std::min(65536, std::max(8192, st.num("context_max")));
     std::vector<std::string> args = {"--serve", "--model", pack, "--ple-gguf", ple, "--max-ctx", std::to_string(context),
                                      "--device", "0", "--kv", "int8", "--vram-reserve-mib", std::to_string(std::max(0, st.num("strata_reserve")))};
+    if (st.num("strata_chunk") > 0) args.insert(args.end(), {"--chunk", std::to_string(std::max(64, std::min(4096, st.num("strata_chunk"))))});
     if (!mtp.empty() && st.str("strata_mtp") != "off") {
         args.insert(args.end(), {"--mtp", mtp, "--spec", std::to_string(std::max(1, std::min(8, st.num("strata_spec"))))});
     }
     if (!vision.empty()) args.insert(args.end(), {"--vision", vision});
+    // the engine learns which experts get used; keep that with the app, not in the user's profile folder
+    const std::string usage = sys::join(sys::dataDir(), "strata\\usage");
+    sys::makeDirs(usage);
+    args.insert(args.end(), {"--usage-profile", sys::join(usage, sys::fileName(pack) + ".bin")});
     std::string extra = st.str("strata_args");              // for tuning: added as they are, split at blanks
     for (size_t p = 0; p < extra.size();) {
         const size_t e = std::min(extra.find(' ', p), extra.size());
@@ -92,7 +97,11 @@ bool Engine::launchStrata(const std::string& model, std::string& err) {
         li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job_, JobObjectExtendedLimitInformation, &li, sizeof li);
     }
-    if (!strata_.start(exe, args, sys::join(sys::dataDir(), "logs\\strata.log"), job_, abort_, err)) return false;
+    const bool fast = st.str("strata_fast") != "off";       // the engine ignores it on cards it does not fit
+    SetEnvironmentVariableW(L"STRATA_NV_Q4", fast ? L"1" : L"0");
+    const bool started = strata_.start(exe, args, sys::join(sys::dataDir(), "logs\\strata.log"), job_, abort_, err);
+    SetEnvironmentVariableW(L"STRATA_NV_Q4", nullptr);
+    if (!started) return false;
     sys::log("strata ready: " + strata_.info());
     std::lock_guard<std::mutex> g(m_);
     strataOn_ = true;
