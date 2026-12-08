@@ -105,7 +105,7 @@ loads again at each change between you and a visitor, which can take minutes; yo
 - For Inkling-2-Mini: **32 GB RAM** and about 20 GB of free disk space. For Qwen4 see above (about 64 GB RAM,
   35 to 52 GB of disk space).
 - The Microsoft Edge WebView2 Runtime (for the window; without it the chat opens in your browser). The built-in image
-  generator also needs the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+  generator's Microsoft Visual C++ runtime files come with the app.
 
 ## Measured speed
 One desktop PC (RTX 3080 Ti 12 GB, Ryzen 9 5950X, 128 GB), tokens per second of an answer:

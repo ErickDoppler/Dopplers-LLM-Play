@@ -1,0 +1,4 @@
+The files in DATA\vc are the Microsoft Visual C++ runtime (msvcp140.dll, msvcp140_codecvt_ids.dll, vcruntime140.dll,
+vcruntime140_1.dll, vcomp140.dll), Copyright (c) Microsoft Corporation. They are not covered by this app's licence.
+They are on Microsoft's list of redistributable files for Visual Studio:
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution

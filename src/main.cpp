@@ -45,6 +45,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         MessageBoxW(nullptr, L"The app folder is not writable. Move Dopplers LLM Play to a folder you can write to.", L"Dopplers LLM Play", MB_ICONERROR);
         return 1;
     }
+    // The picture engine needs Microsoft's Visual C++ runtime. A copy comes with the app in DATA\vc: Windows takes an
+    // installed one first, and the programs the app starts find this one on their path when there is none.
+    {
+        std::wstring path(32767, L'\0');
+        path.resize(GetEnvironmentVariableW(L"PATH", &path[0], (DWORD)path.size()));
+        SetEnvironmentVariableW(L"PATH", (sys::widen(sys::join(sys::dataDir(), "vc")) + L";" + path).c_str());
+    }
     std::string err;
     images::forgetStoppedBakery();
     Chats::get().start();

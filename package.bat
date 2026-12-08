@@ -13,6 +13,12 @@ copy /y third_party\webview2\build\native\x64\WebView2Loader.dll %OUT%\DATA\ >nu
 copy /y README-DIST.txt %OUT%\README.txt >nul || exit /b 1
 copy /y LICENSE %OUT%\LICENSE.txt >nul || exit /b 1
 copy /y third_party\webview2\LICENSE.txt %OUT%\LICENSE-WebView2.txt >nul || exit /b 1
+rem Microsoft's Visual C++ runtime for the picture engine, so a fresh Windows needs no installer
+copy /y LICENSE-VC-runtime.txt %OUT%\ >nul || exit /b 1
+mkdir %OUT%\DATA\vc || exit /b 1
+for %%f in (msvcp140 msvcp140_codecvt_ids vcruntime140 vcruntime140_1 vcomp140) do (
+    copy /y %SystemRoot%\System32\%%f.dll %OUT%\DATA\vc\ >nul || exit /b 1
+)
 set ZIP=release\DopplersLLMPlay-%VER%-win64.zip
 if exist %ZIP% del /q %ZIP%
 %SystemRoot%\System32\tar.exe -a -c -f %ZIP% -C release Dopplers-LLM-Play || exit /b 1
