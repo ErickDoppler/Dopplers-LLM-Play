@@ -1,5 +1,7 @@
-// The part of Engine that runs .strata packs with STRATA's engine instead of llama.cpp.
+// The part of Engine that talks to STRATA: starting the right engine for a model file, and answering.
 #include "core/engine.h"
+#include "core/gguf.h"
+#include "core/inkling.h"
 #include "core/settings.h"
 #include "util/sys.h"
 #include <algorithm>
@@ -39,59 +41,95 @@ std::string unbase64(const std::string& s) {
 }
 }
 
-bool Engine::isStrata(const std::string& model) { return endsWith(sys::lower(model), ".strata"); }
-
-std::string Engine::strataExe() {
-    const std::string dir = sys::join(sys::dataDir(), "strata\\engine");
+// Each engine has its own folder under DATA\strata.
+std::string Engine::engineExe(Family f) {
+    const std::string dir = sys::join(sys::dataDir(), f == Family::Qwen4 ? "strata\\engine" : "strata\\inkling");
+    const char* name = f == Family::Qwen4 ? "strata-q4-lite.exe" : "strata-inkling.exe";
     std::vector<std::string> files;
     sys::listFiles(dir, files, 3);
-    for (auto& f : files) {
-        const std::string n = sys::lower(sys::fileName(f));
-        if (n == "strata-q4-lite.exe") return sys::join(dir, f);
-    }
+    for (auto& x : files) if (sys::lower(sys::fileName(x)) == name) return sys::join(dir, x);
     return "";
 }
 
-std::string Engine::strataVision(const std::string& model) {
-    const std::string v = beside(modelPath(model), "-vision", ".strata");
-    return v;
+// Qwen4's packs come with a tokenizer folder. An Inkling .gguf carries its tokenizer inside, which the engine writes
+// out once; an Inkling pack needs a tokenizer.json next to it.
+bool Engine::loadTokenizer(const std::string& model, std::string& err) {
+    const std::string path = modelPath(model), dir = folderOf(path);
+    std::string file;
+    if (family(model) == Family::Qwen4) file = sys::join(dir, "tokenizer\\tokenizer.json");
+    else if (endsWith(sys::lower(path), ".strata")) {
+        file = sys::join(dir, "tokenizer.json");
+        if (!sys::exists(file)) file = sys::join(dir, "tokenizer\\tokenizer.json");
+    } else {
+        const std::string out = sys::join(sys::dataDir(), "strata\\tokenizers\\" + sys::fileName(path) + "-" + std::to_string(sys::fileSize(path)));
+        file = sys::join(out, "tokenizer.hf.json");
+        if (!sys::exists(file)) {
+            sys::makeDirs(out);
+            const std::string exe = engineExe(Family::Inkling);
+            std::string text;
+            unsigned long code = 1;
+            if (!sys::runCapture(exe, "--export-tokenizer \"" + path + "\" \"" + out + "\"", folderOf(exe), text, code, 120000) || !sys::exists(file)) {
+                err = "this file cannot run here: STRATA reads Inkling-2-Mini .gguf files and its own .strata packs";
+                return false;
+            }
+        }
+    }
+    if (tokFor_ != file) {
+        if (!tok_.load(file, err)) return false;
+        tokFor_ = file;
+    }
+    return true;
 }
 
-bool Engine::launchStrata(const std::string& model, std::string& err) {
-    const std::string exe = strataExe(), pack = modelPath(model);
-    if (exe.empty()) { err = "the STRATA engine is not installed (DATA\\strata\\engine)"; return false; }
-    const std::string ple = beside(pack, "-ple-", ".gguf", "q8"), mtp = beside(pack, "-mtp", ".strata"),
-                      vision = strataVision(model), tokenizer = sys::join(folderOf(pack), "tokenizer\\tokenizer.json");
-    if (ple.empty()) { err = "the lookup table (…-PLE-….gguf) is missing next to the pack"; return false; }
-    if (tokFor_ != tokenizer) {
-        if (!tok_.load(tokenizer, err)) return false;
-        tokFor_ = tokenizer;
+bool Engine::launch(const std::string& model, std::string& err) {
+    const Family f = family(model);
+    const std::string exe = engineExe(f), path = modelPath(model);
+    if (exe.empty()) { err = "the engine for this model is not installed yet: open Settings and download it"; return false; }
+    if (!sys::exists(path)) { err = "the model file is not there"; return false; }
+    if (endsWith(sys::lower(path), ".gguf")) {
+        const GgufInfo g = readGguf(path);
+        if (!g.ok || g.arch.rfind("inkling2", 0) != 0) {
+            err = "this file cannot run here: STRATA reads Inkling-2-Mini .gguf files and its own .strata packs";
+            return false;
+        }
     }
+    const std::string vision = visionFor(model);
     Settings& st = Settings::get();
-    // the cache is small for this model (about 10 KB per token): 64 K unless a size is set
-    int context = st.num("context") > 0 ? st.num("context") : std::min(65536, std::max(8192, st.num("context_max")));
-    std::vector<std::string> args = {"--serve", "--model", pack, "--ple-gguf", ple, "--max-ctx", std::to_string(context),
-                                     "--device", "0", "--kv", "int8", "--vram-reserve-mib", std::to_string(std::max(0, st.num("strata_reserve")))};
-    // measured on a 12 GB card: a small pack mostly fits on it, so room for experts counts for more than big chunks,
-    // and two drafts pay off; with the large packs it is the other way round
-    const bool small = sys::fileSize(pack) < 16ull << 30;
-    const int chunk = st.num("strata_chunk") > 0 ? st.num("strata_chunk") : (small ? 256 : 1024);
-    const int spec = st.num("strata_spec") > 0 ? st.num("strata_spec") : (small ? 2 : 1);
-    args.insert(args.end(), {"--chunk", std::to_string(std::max(64, std::min(4096, chunk)))});
-    if (!mtp.empty() && st.str("strata_mtp") != "off") args.insert(args.end(), {"--mtp", mtp, "--spec", std::to_string(std::min(8, spec))});
-    if (!vision.empty()) args.insert(args.end(), {"--vision", vision});
-    // the engine learns which experts get used; keep that with the app, not in the user's profile folder
-    const std::string usage = sys::join(sys::dataDir(), "strata\\usage");
-    sys::makeDirs(usage);
-    args.insert(args.end(), {"--usage-profile", sys::join(usage, sys::fileName(pack) + ".bin")});
+    // the cache is small for these models: 64 K unless a size is set
+    const int context = st.num("context") > 0 ? st.num("context") : std::min(65536, std::max(8192, st.num("context_max")));
+    const bool fast = st.str("strata_fast") != "off";
+    std::vector<std::string> args = {"--serve"};
+    if (f == Family::Qwen4) {
+        const std::string ple = beside(path, "-ple-", ".gguf", "q8"), mtp = beside(path, "-mtp", ".strata");
+        if (ple.empty()) { err = "the lookup table (…-PLE-….gguf) is missing next to the pack"; return false; }
+        args.insert(args.end(), {"--model", path, "--ple-gguf", ple, "--max-ctx", std::to_string(context), "--device", "0", "--kv", "int8",
+                                 "--vram-reserve-mib", std::to_string(std::max(0, st.num("strata_reserve")))});
+        // measured on a 12 GB card: a small pack mostly fits on it, so room for experts counts for more than big chunks,
+        // and two drafts pay off; with the large packs it is the other way round
+        const bool small = sys::fileSize(path) < 16ull << 30;
+        const int chunk = st.num("strata_chunk") > 0 ? st.num("strata_chunk") : (small ? 256 : 1024);
+        const int spec = st.num("strata_spec") > 0 ? st.num("strata_spec") : (small ? 2 : 1);
+        args.insert(args.end(), {"--chunk", std::to_string(std::max(64, std::min(4096, chunk)))});
+        if (!mtp.empty() && st.str("strata_mtp") != "off") args.insert(args.end(), {"--mtp", mtp, "--spec", std::to_string(std::min(8, spec))});
+        if (!vision.empty()) args.insert(args.end(), {"--vision", modelPath(vision)});
+        // the engine learns which experts get used; keep that with the app, not in the user's profile folder
+        const std::string usage = sys::join(sys::dataDir(), "strata\\usage");
+        sys::makeDirs(usage);
+        args.insert(args.end(), {"--usage-profile", sys::join(usage, sys::fileName(path) + ".bin")});
+    } else {
+        args.insert(args.end(), {"--native", path, "--max-context", std::to_string(context)});
+        if (!vision.empty()) args.insert(args.end(), {"--vision", modelPath(vision)});
+        if (fast) args.push_back("--turbo");                  // answers differ very slightly
+    }
     std::string extra = st.str("strata_args");              // for tuning: added as they are, split at blanks
     for (size_t p = 0; p < extra.size();) {
         const size_t e = std::min(extra.find(' ', p), extra.size());
         if (e > p) args.push_back(extra.substr(p, e - p));
         p = e + 1;
     }
+    if (!loadTokenizer(model, err)) return false;
     sys::makeDirs(sys::join(sys::dataDir(), "logs"));
-    std::string line = "strata:";
+    std::string line = "engine: " + sys::fileName(exe);
     for (auto& a : args) line += " " + a;
     sys::log(line);
     if (!job_) {                                     // the engine ends together with this app, however it ends
@@ -100,30 +138,32 @@ bool Engine::launchStrata(const std::string& model, std::string& err) {
         li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job_, JobObjectExtendedLimitInformation, &li, sizeof li);
     }
-    const bool fast = st.str("strata_fast") != "off";       // the engine ignores it on cards it does not fit
-    SetEnvironmentVariableW(L"STRATA_NV_Q4", fast ? L"1" : L"0");
+    if (f == Family::Qwen4) SetEnvironmentVariableW(L"STRATA_NV_Q4", fast ? L"1" : L"0");   // ignored where it does not fit
     const bool started = strata_.start(exe, args, sys::join(sys::dataDir(), "logs\\strata.log"), job_, abort_, err);
     SetEnvironmentVariableW(L"STRATA_NV_Q4", nullptr);
     if (!started) return false;
-    sys::log("strata ready: " + strata_.info());
+    sys::log("engine ready: " + strata_.info());
     std::lock_guard<std::mutex> g(m_);
-    strataOn_ = true;
+    family_ = f;
+    running_ = true;
     info_.context = strata_.context() > 0 ? strata_.context() : context;
     info_.parallel = 1;
     info_.backend = "strata";
     info_.device = "CUDA0";
-    info_.vision = !vision.empty();
+    // the Inkling engine says whether the picture reader started
+    info_.vision = !vision.empty() && (f == Family::Qwen4 || strata_.info().find("images=1") != std::string::npos);
     return true;
 }
 
-Reply Engine::chatStrata(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
-                         const std::function<void(const Delta&)>& onDelta) {
+Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+                      const std::function<void(const Delta&)>& onDelta) {
     Reply r;
-    std::lock_guard<std::mutex> one(strataTurn_);          // the engine answers one request at a time
+    std::lock_guard<std::mutex> one(turn_);
     if (cancel) { r.cancelled = true; return r; }
-    const std::string effort = qwen4::effortFor(reasoning);
+    const bool qwen = family_ == Family::Qwen4;
+    const std::string effort = qwen ? qwen4::effortFor(reasoning) : inkling::effortFor(reasoning);
     qwen4::Prompt p;
-    if (!qwen4::prompt(tok_, messages, tools, effort, p, r.error)) return r;
+    if (!(qwen ? qwen4::prompt(tok_, messages, tools, effort, p, r.error) : inkling::prompt(tok_, messages, tools, effort, p, r.error))) return r;
     const int context = info().context;
     if ((int)p.ids.size() + 16 >= context) { r.error = "the conversation is longer than the context"; return r; }
 
@@ -141,38 +181,35 @@ Reply Engine::chatStrata(const Json& messages, const Json& tools, const std::str
     }
 
     strata::Sampling s;                                     // the model makers' settings
-    if (effort == "off") { s.temperature = 0.7; s.topP = 0.8; s.presence = 1.5; }
+    if (qwen) { if (effort == "off") { s.temperature = 0.7; s.topP = 0.8; s.presence = 1.5; } }
+    else { s.temperature = 0.8; s.topP = 0.95; s.topK = 40; s.minP = 0.05; }
     const int room = context - (int)p.ids.size() - 1;
     const int most = maxTokens > 0 ? std::min(maxTokens, room) : room;
-    qwen4::Reader reader(tok_, tools, effort != "off");
+    qwen4::Reader qwenReader(tok_, tools, effort != "off");
+    inkling::Reader inkReader(tok_);
     int generated = 0;
     const double started = sys::now();
-    double firstAt = 0;
-    auto push = [&](Delta& d) {
-        d.text = sys::toUtf8(d.text); d.reasoning = sys::toUtf8(d.reasoning);
-        onDelta(d);
-    };
     const strata::Stats st = strata_.generate(p.ids, images, most, s, cancel,
         [&](int id) {
-            if (!firstAt) firstAt = sys::now();
             generated++;
             Delta d;
-            reader.add(id, d.text, d.reasoning, d.tool);
+            if (qwen) qwenReader.add(id, d.text, d.reasoning, d.tool); else inkReader.add(id, d.text, d.reasoning, d.tool);
             if (!d.text.empty() || !d.reasoning.empty() || d.tool) onDelta(d);
         },
         [&](int done, int total) { Delta d; d.promptDone = done; d.promptTotal = total; onDelta(d); });
     for (auto& f : images) sys::removeFile(f);
     {
         Delta d;
-        reader.finish(d.text, d.reasoning);
-        if (!d.text.empty() || !d.reasoning.empty()) push(d);
+        if (qwen) qwenReader.finish(d.text, d.reasoning); else inkReader.finish(d.text, d.reasoning);
+        d.text = sys::toUtf8(d.text); d.reasoning = sys::toUtf8(d.reasoning);
+        if (!d.text.empty() || !d.reasoning.empty()) onDelta(d);
     }
     r.tokens = st.generated ? st.generated : generated;
     r.promptTokens = (int)p.ids.size();
     r.tokensPerSecond = st.decodeMs > 0 ? (std::max(0, r.tokens - 1)) * 1000.0 / st.decodeMs : 0;
-    for (size_t i = 0; i < reader.calls.size(); i++) {
+    for (auto& call : qwen ? qwenReader.calls : inkReader.calls) {
         ToolCall c;
-        c.id = "call_" + sys::randomHex(6); c.name = reader.calls[i].name; c.args = reader.calls[i].arguments;
+        c.id = "call_" + sys::randomHex(6); c.name = call.name; c.args = call.arguments;
         r.calls.push_back(c);
     }
     r.cancelled = cancel || st.finish == "cancel";
@@ -180,7 +217,7 @@ Reply Engine::chatStrata(const Json& messages, const Json& tools, const std::str
     r.error = st.error;
     r.finish = !r.calls.empty() ? "tool_calls" : st.finish;
     char b[220];
-    snprintf(b, sizeof b, "strata: prompt %d (%d kept) in %.0f ms, %d tokens at %.1f per second, drafts %d of %d, %.1f s", st.prompt, st.reused,
+    snprintf(b, sizeof b, "answer: prompt %d (%d kept) in %.0f ms, %d tokens at %.1f per second, drafts %d of %d, %.1f s", st.prompt, st.reused,
              st.promptMs, st.generated, r.tokensPerSecond, st.draftsTaken, st.draftsOffered, sys::now() - started);
     sys::log(b);
     return r;

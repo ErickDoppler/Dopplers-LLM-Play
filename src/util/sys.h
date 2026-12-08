@@ -12,7 +12,6 @@ std::string exeDir();                        // folder holding the exe, no trail
 std::string dataDir();                       // <exe>\DATA
 std::string modelDir();                      // <exe>\MODEL
 std::string outputDir();                     // <exe>\OUTPUT
-std::string runtimeDir();                    // <exe>\DATA\runtime
 std::string join(const std::string& a, const std::string& b);
 std::string fileName(const std::string& p);
 std::string lower(std::string s);

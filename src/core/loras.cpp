@@ -17,7 +17,7 @@ std::vector<Lora> readAll() {                           // g_mutex is held
         auto ends = [&](const char* e) { const size_t n = strlen(e); return l.size() > n && l.compare(l.size() - n, n, e) == 0; };
         // commas and colons would break the lists the engines take
         if (f.find_first_of(",:<>\"") != std::string::npos) continue;
-        if (ends(".gguf") || ends(".safetensors") || ends(".ckpt") || ends(".pt")) { Lora x; x.file = f; x.chat = ends(".gguf"); found.push_back(x); }
+        if (ends(".safetensors") || ends(".ckpt") || ends(".pt")) { Lora x; x.file = f; found.push_back(x); }
     }
     std::sort(found.begin(), found.end(), [](const Lora& a, const Lora& b) { return sys::lower(a.file) < sys::lower(b.file); });
     std::vector<Lora> out;
@@ -56,30 +56,30 @@ bool store(const std::vector<Lora>& v) {
 namespace loras {
 std::string folder() { return sys::join(sys::modelDir(), "LORAs"); }
 std::vector<Lora> list() { std::lock_guard<std::mutex> g(g_mutex); return readAll(); }
-bool change(const std::string& file, bool enabled, double weight, bool& chat) {
+bool change(const std::string& file, bool enabled, double weight) {
     std::lock_guard<std::mutex> g(g_mutex);
     auto v = readAll();
     for (auto& x : v) if (x.file == file) {
-        x.enabled = enabled; x.weight = std::max(-4.0, std::min(4.0, weight)); chat = x.chat;
+        x.enabled = enabled; x.weight = std::max(-4.0, std::min(4.0, weight));
         return store(v);
     }
     return false;
 }
-bool move(const std::string& file, int step, bool& chat) {
+bool move(const std::string& file, int step) {
     std::lock_guard<std::mutex> g(g_mutex);
     auto v = readAll();
     for (size_t i = 0; i < v.size(); i++) {
         if (v[i].file != file) continue;
-        chat = v[i].chat;
-        for (long long k = (long long)i + step; k >= 0 && k < (long long)v.size(); k += step)
-            if (v[(size_t)k].chat == v[i].chat) { std::swap(v[i], v[(size_t)k]); return store(v); }
-        return true;                                      // already first or last
+        const long long k = (long long)i + step;
+        if (k < 0 || k >= (long long)v.size()) return true;   // already first or last
+        std::swap(v[i], v[(size_t)k]);
+        return store(v);
     }
     return false;
 }
-std::vector<Lora> active(bool chat) {
+std::vector<Lora> active() {
     std::vector<Lora> out;
-    for (auto& x : list()) if (x.chat == chat && x.enabled) out.push_back(x);
+    for (auto& x : list()) if (x.enabled) out.push_back(x);
     return out;
 }
 }

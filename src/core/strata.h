@@ -1,4 +1,4 @@
-// Drives STRATA's Qwen4 engine (strata-q4-lite, github.com/Niko1221/Strata, MIT) as a child process over its line
+// Drives one of STRATA's engines (github.com/Niko1221/Strata, MIT) as a child process over its line
 // protocol: token numbers in, token numbers out. One request at a time; the engine keeps what it has read and only
 // reads what is new when the next prompt continues the last one.
 #pragma once

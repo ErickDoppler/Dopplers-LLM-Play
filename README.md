@@ -1,9 +1,8 @@
 # Dopplers LLM Play
 
 A native Windows app that runs a language model on your own PC and chats with it, with picture input.
-Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) or any `.gguf` chat model, run by
-[llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU); and on NVIDIA cards **Qwen4-35B-A3B**, run by
-[STRATA](https://github.com/Niko1221/Strata). No Python, no cloud.
+Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) and **Qwen4-35B-A3B**, run by
+[STRATA](https://github.com/Niko1221/Strata) on **NVIDIA RTX graphics cards**. No Python, no cloud.
 
 ## ⚠️ $\color{red}{\textbf{DISCLAIMER: READ BEFORE USE}}$ ⚠️
 
@@ -28,7 +27,7 @@ Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) or
 > * ⚠️ $\color{red}{\textbf{The end user alone is to blame for any damage.}}$
 >
 > **Sources of code, models, tools and services:**
-> [ggml-org](https://github.com/ggml-org) (llama.cpp, ggml, model files) ·
+> [ggml-org](https://github.com/ggml-org) (model files) ·
 > [leejet](https://github.com/leejet/stable-diffusion.cpp) (stable-diffusion.cpp) ·
 > Microsoft (WebView2, Windows) · NVIDIA (CUDA libraries) · Thinking Machines Lab (Inkling-2-Mini) ·
 > AtomicChat, Abiray, OpenUncensored and nokeepai (uncensored model builds) ·
@@ -42,15 +41,13 @@ Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) or
 > Naming them here does not mean they are affiliated with this app or endorse it.
 
 > ## ⚠️ The app downloads gigabytes of data
-> The program itself is small. On first start it offers to download the engine (65 MB), the model (17.6 GB), picture
-> input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
-> Downloads resume and are verified by checksum.
+> The program itself is small. On first start it offers to download the engine (0.45 GB), the model (17.6 GB) and picture
+> input (0.64 GB). Nothing is downloaded until you press the button. Downloads resume and are verified by checksum.
 
-## Status: release 0.6.0
-Chat, web access with users, the assistant's file, build and web tools with permission questions, pictures, sound,
-speech, video and 3D, tray icon, switching between models. Tested on one PC with an NVIDIA card; **not yet tested on
-Intel or AMD graphics**. The uncensored model builds offered for download have not been run with this app.
-See [docs/SPEC.md](docs/SPEC.md).
+## Status: 0.7.0, STRATA only
+Release 0.6.0 is the last one that also ran llama.cpp (any `.gguf`, CPU, Vulkan): use it for PCs without an NVIDIA card.
+Tested on one PC (RTX 3080 Ti): chat, thinking, file tools, picture input (standard model), and the uncensored AtomicChat
+and Abiray builds. With less than 24 GB of graphics memory Inkling reads pictures on the processor. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Install
 1. Download `DopplersLLMPlay-<version>-win64.zip` from the **Releases** page and unpack it anywhere you can write to.
@@ -62,10 +59,11 @@ to open it, right-click to exit (or change what the close button does in Setting
 while it works, amber when it waits for your answer and red when the model could not start. `--tray` starts it hidden.
 
 ## Other models, and switching
-**Settings > Models > Downloads** also offers three third-party **uncensored** builds of Inkling-2-Mini, each with its
-picture input file: AtomicChat (Q4_K, 17.2 GB), Abiray (IQ4_NL, 15.6 GB) and nokeepai Unbound v3.1 (Q4_K_M, 18.1 GB).
-Their refusals are removed, so they also follow harmful requests; neither Thinking Machines Lab nor this app has made
-or checked them. Nothing is selected for you.
+**Settings > Models > Downloads** also offers three third-party **uncensored** builds of Inkling-2-Mini: Abiray
+(IQ4_NL, 14.9 GB), AtomicChat (Q4_K, 16.5 GB) and nokeepai Unbound v3.1 (Q4_K_M, 17.8 GB, not run here). The picture
+input file serves all of them. Their refusals are removed, so they also follow harmful requests; neither Thinking
+Machines Lab nor this app has made or checked them. Nothing is selected for you.
+
 
 ## Qwen4-35B-A3B (NVIDIA cards)
 In **Settings > Models > Downloads** tick one size; the engine and the shared files are ticked with it, and the button
@@ -100,27 +98,24 @@ loads again at each change between you and a visitor, which can take minutes; yo
 
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
+- **An NVIDIA RTX graphics card** (20 series or newer) with a current driver (580.65 or newer; Inkling also has a build
+  for older CUDA 12 drivers, untested). Without one the language models do not run.
 - For Inkling-2-Mini: **32 GB RAM** and about 20 GB of free disk space. For Qwen4 see above (about 64 GB RAM,
   35 to 52 GB of disk space).
-- Optional GPU: NVIDIA (CUDA or Vulkan), AMD or Intel (Vulkan, integrated graphics included).
-- [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) (for the engine) and the
-  Microsoft Edge WebView2 Runtime (for the window; without it the chat opens in your browser). Most PCs have both.
+- The Microsoft Edge WebView2 Runtime (for the window; without it the chat opens in your browser). The built-in image
+  generator also needs the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Measured speed
-One desktop PC (RTX 3080 Ti 12 GB, Ryzen 9 5950X, 128 GB), Inkling-2-Mini IQ4_NL, tokens per second:
+One desktop PC (RTX 3080 Ti 12 GB, Ryzen 9 5950X, 128 GB), tokens per second of an answer:
 
-| Backend | Context | Speed |
+| Model | Chat | After a 17 K token input |
 |---|---|---|
-| CUDA | 32 K | 28 - 31 |
-| Vulkan | 32 K | about 13 |
-| CPU (4 to 16 threads) | 8 K - 128 K | about 8 |
+| Inkling-2-Mini uncensored IQ4_NL (Abiray) | about 60 | about 32 |
+| the same file on llama.cpp (release 0.6.0) | about 40 | about 38 |
+| Qwen4 Compact / Balanced / Ultra | about 120 / 42 / 31 | |
 
-The model (17.6 GB) does not fit on a 12 GB card, so part of it stays in system memory and the processor computes
-that part; the app keeps the layers the model uses most on the card. A smaller model that fits entirely is far faster
-(Qwen3-4B: about 135 tokens per second on the same PC).
-
-The model thinks before it answers, so a short reply can still take a while. Laptops with integrated graphics have
-not been tested yet; their slower memory will make them slower than this.
+One answer is made at a time; others wait their turn. The models think before they answer, so a short reply can still
+take a while.
 
 ## Web access
 Off until you switch it on in **Settings > Web access** (or in `DATA\settings.csv`).
@@ -213,17 +208,16 @@ The chat model rewrites your description into a better prompt (can be switched o
 trained on, with a standard list of things to avoid. When the card is too small for both, the chat model is unloaded while
 the picture is made. Anonymous web visitors get one picture per visit (`anonymous_images`).
 
-**LoRAs.** Put files in `MODEL\LORAs` and switch them on in **Settings > LoRAs**: order and strength matter.
+**LoRAs** (image generator only). Put files in `MODEL\LORAs` and switch them on in **Settings > LoRAs**: order and strength matter.
 `.gguf` adapters go to the chat model, others to the image model. An LCM adapter switches to 8 fast steps by itself.
 
 Measured on an RTX 3080 Ti, 1024 x 1024: CUDA 16 s (10 s with the LCM LoRA), Vulkan 25 s, Bakery about a minute.
 
-### Logs for graphics problems (for example Intel integrated graphics)
+### Logs for graphics problems
+- `DATA\logs\strata.log`: the language model engine's own messages.
 - `DATA\logs\images\*.log`: one per picture - adapters and drivers, devices the engine sees, its full output, and the
-  graphics use of the engine every second. A warning is written when the graphics processor stayed idle.
-- `DATA\logs\gpu.log`: the same summary for every chat answer.
-- To check a laptop: **Settings > Images > Run on: Vulkan**, press **Test**, ask the chat one question, and send these
-  two logs and `DATA\logs\engine.log`.
+  graphics use of the engine every second.
+- `DATA\logs\gpu.log`: the graphics use during every chat answer.
 
 ## Sound, speech, video and 3D
 These come from two separate programs; give their paths on **Settings > Media tools**.
@@ -245,8 +239,8 @@ minute; a 3D model about 1.5 minutes; the 5 s video about 2 minutes.
 ## Folders
 ```
 DopplersLLMPlay.exe
-DATA\     settings.csv, users.csv, PlayUsers.exe, engines (runtime\, strata\), logs\
-MODEL\    .gguf files, Qwen4\, SD\ (image models), LORAs\
+DATA\     settings.csv, users.csv, PlayUsers.exe, engines (strata\, sd\), logs\
+MODEL\    .gguf and .strata models, Qwen4\, SD\ (image models), LORAs\ (image adapters)
 OUTPUT\   chats and files, per user (default\, anonymous\, <user name>\)
 ```
 Settings are in `DATA\settings.csv` (restart the app after editing it by hand), users in `DATA\users.csv`.
@@ -265,5 +259,5 @@ Settings are in `DATA\settings.csv` (restart the app after editing it by hand), 
 
 ## License
 Free for **personal use**; **enterprise / organizational use requires a paid license of US$100 per workstation** that
-launches the app. Source-available, not open source. See [LICENSE](LICENSE). llama.cpp (MIT), the WebView2 loader
+launches the app. Source-available, not open source. See [LICENSE](LICENSE). STRATA (MIT), stable-diffusion.cpp (MIT), the WebView2 loader
 (Microsoft's licence) and the models have their own terms.

@@ -210,7 +210,7 @@ images::Result runInternal(const images::Request& rq, const std::atomic<bool>& c
     std::string sampler = st.str("image_sampler"), scheduler = st.str("image_scheduler");
     std::string prompt = oneLine(rq.prompt), loraList;
     bool lcm = false;
-    for (auto& l : loras::active(false)) {
+    for (auto& l : loras::active()) {
         std::string name = l.file.substr(0, l.file.find_last_of('.'));
         char w[32]; snprintf(w, sizeof w, "%.2f", l.weight);
         prompt += " <lora:" + name + ":" + w + ">";
