@@ -9,8 +9,46 @@
 #include "util/sys.h"
 #include "web/server.h"
 #include <shellapi.h>
+#include <atomic>
 #include <cstdio>
 #include <thread>
+
+namespace {
+// Exit takes as long as unloading the model, with no window left to show it. A named mark tells a copy started
+// meanwhile to wait, and a time limit makes sure that this one ends: its engines end with it.
+const DWORD kExitLimitMs = 40000;
+std::wstring g_closingName;
+std::atomic<const char*> g_exitStep{"closing the window"};
+
+void beginClosing() {
+    static std::atomic<bool> begun{false};
+    if (begun.exchange(true)) return;
+    CreateMutexW(nullptr, FALSE, g_closingName.c_str());        // held open until the process is gone
+    sys::log("exit: started");
+    std::thread([] {
+        Sleep(kExitLimitMs);
+        sys::log(std::string("exit: stuck while ") + g_exitStep.load() + ", ending the process");
+        TerminateProcess(GetCurrentProcess(), 1);
+    }).detach();
+}
+void exitStep(const char* what) { g_exitStep = what; sys::log(std::string("exit: ") + what); }
+
+bool closingMark() {
+    HANDLE mark = OpenMutexW(SYNCHRONIZE, FALSE, g_closingName.c_str());
+    if (mark) CloseHandle(mark);
+    return mark != nullptr;
+}
+bool got(HANDLE once, DWORD ms) {
+    const DWORD w = WaitForSingleObject(once, ms);
+    return w == WAIT_OBJECT_0 || w == WAIT_ABANDONED;
+}
+// A copy that was just closed may still be unloading: true when it has gone and this one may start.
+bool waitForClosingCopy(HANDLE once) {
+    for (DWORD waited = 0; waited < kExitLimitMs + 20000 && closingMark(); waited += 500)
+        if (got(once, 500)) return true;
+    return got(once, 500);                                       // it may have gone just now
+}
+}  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool serve = false, hidden = false;
@@ -30,12 +68,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     const std::string folder = sys::lower(sys::exeDir());
     unsigned long long h = 1469598103934665603ull;
     for (unsigned char c : folder) h = (h ^ c) * 1099511628211ull;
-    HANDLE once = CreateMutexW(nullptr, TRUE, (L"Local\\DopplersLLMPlay-" + std::to_wstring(h)).c_str());
+    const std::wstring name = L"Local\\DopplersLLMPlay-" + std::to_wstring(h);
+    g_closingName = name + L"-closing";
+    HANDLE once = CreateMutexW(nullptr, TRUE, name.c_str());
     if (once && GetLastError() == ERROR_ALREADY_EXISTS) {
-        // the running copy comes up, even from the tray
-        if (FindWindowW(L"DopplersLLMPlay", nullptr)) { if (!hidden) showRunningWindow(); }
-        else if (!serve) MessageBoxW(nullptr, L"Dopplers LLM Play is already running.", L"Dopplers LLM Play", MB_ICONINFORMATION);
-        return 1;
+        const bool closing = closingMark();
+        if (!waitForClosingCopy(once)) {
+            // the running copy comes up, even from the tray
+            if (FindWindowW(L"DopplersLLMPlay", nullptr)) { if (!hidden) showRunningWindow(); }
+            else if (!serve) MessageBoxW(nullptr, closing ? L"Dopplers LLM Play is still closing. Try again in a moment."
+                                                          : L"Dopplers LLM Play is already running.", L"Dopplers LLM Play", MB_ICONINFORMATION);
+            return 1;
+        }
     }
 
     WSADATA wd;
@@ -88,14 +132,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         hooks.setTrayOnClose = [&st](bool on) { st.set("tray", on ? "on" : "off"); };
         hooks.firstHide = [&st] { if (st.str("tray_told") == "yes") return false; st.set("tray_told", "yes"); return true; };
         hooks.outputFolder = sys::outputDir();
+        hooks.closing = beginClosing;
         rc = runWindow(WebServer::get().url(), WebServer::get().origin(), hooks, hidden);
     }
 
+    beginClosing();
+    exitStep("stopping the web server");
     WebServer::get().stop();
+    exitStep("stopping the answers");
     Chats::get().shutdown();
+    exitStep("unloading the model");              // early: it holds most of the memory
+    Engine::get().stop();    exitStep("stopping downloads and tests");
     Downloader::get().cancel();
     images::stopTest();
     media::shutdown();
-    Engine::get().stop();
+    sys::log("exit: done");
+    // not a plain return: that would run destructors while detached threads may still use what they destroy
+    TerminateProcess(GetCurrentProcess(), (UINT)rc);
     return rc;
 }

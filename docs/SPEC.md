@@ -154,3 +154,9 @@ Replaces the first decisions above about llama.cpp, backends and "any .gguf".
   Balanced), 5090 (all three). Every tab has the engines, Inkling-2-Mini with picture input and the image generator.
 * The tab matching the found card is selected. Under 60 GB of memory Qwen4 is not ticked. Uncensored Inkling builds
   and the CPU/Vulkan image engine are never ticked.
+
+## Exit and restart (2026-12-08)
+* Exit takes as long as unloading the model, with the window already gone, so a copy started meanwhile used to be told
+  that the app is "already running". Now the closing copy puts up a named mark and the new one waits for it.
+* A closing copy that has not finished after 40 s ends itself (its engines end with it). The model is unloaded early,
+  and `DATA\logs\app.log` gets one `exit:` line per step.

@@ -20,6 +20,7 @@ struct WindowHooks {
     std::function<void(bool)> setTrayOnClose;
     std::function<bool()> firstHide;           // true once ever: explain where the app went
     std::string outputFolder;
+    std::function<void()> closing;             // the window is going away: the app is on its way out
 };
 
 // returns when the user exits the app

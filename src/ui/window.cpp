@@ -246,6 +246,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_ENDSESSION: if (w) DestroyWindow(h); return 0;              // Windows is shutting down
     case WM_DESTROY: {
+        if (g_hooks.closing) g_hooks.closing();
         KillTimer(h, 1);
         NOTIFYICONDATAW n = trayData();
         Shell_NotifyIconW(NIM_DELETE, &n); g_trayIcon = 0;
