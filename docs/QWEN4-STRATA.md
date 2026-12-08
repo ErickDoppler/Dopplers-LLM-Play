@@ -147,7 +147,8 @@ One picture took 12 s to encode in one run (1.2 s in another); watch it.
 ## ComfyUI, for comparison (2026-12-08): much slower
 ComfyUI has no released Qwen4 support. Tried: the unfinished `qwen4` branch of Comfy-Org/ComfyUI (commit `c3cc46c`)
 with its workflow `example_workflows/llm_qwen4_text_gen.json`, in a separate copy at
-`E:\PROJECTS\DESKTOP\ComfyUI-Qwen4`; weights `slugger2333/Qwen4-35B-A3B-FP8-Abliterated` (56 GiB).
+`E:\PROJECTS\DESKTOP\ComfyUI-Qwen4` (deleted after the test, with its converter and weights); weights
+`slugger2333/Qwen4-35B-A3B-FP8-Abliterated` (56 GiB).
 
 | | ComfyUI | STRATA Balanced | STRATA Compact |
 |---|---|---|---|
