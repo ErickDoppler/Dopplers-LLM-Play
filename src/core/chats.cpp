@@ -590,6 +590,8 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc, const Engi
             }
         }
         Json o = Json::object(); o["role"] = role;
+        // Qwen4 keeps its earlier thinking; sending it back lets STRATA continue instead of reading everything again
+        if (role == "assistant" && Engine::isStrata(loaded.model) && !m.str("thought").empty()) o["reasoning_content"] = m.str("thought");
         if (images.empty()) o["content"] = text;
         else {
             Json parts = Json::array();
@@ -765,8 +767,8 @@ void Chats::answerJob(const JobPtr& job) {
             if (!r.ok) { err = r.error; cancelled = r.cancelled; if (!text.empty()) { Json m = Json::object(); m["role"] = "assistant"; m["content"] = text; trace.push(m); } break; }
             finish = r.finish;
             Json am = Json::object(); am["role"] = "assistant"; am["content"] = text;
+            if (!thought.empty()) am["reasoning_content"] = sys::toUtf8(thought);   // kept: STRATA reuses what it has read
             if (r.calls.empty()) { if (!text.empty()) { trace.push(am); } break; }
-            if (!thought.empty()) am["reasoning_content"] = thought;
             Json calls = Json::array();
             for (auto& tc : r.calls) {
                 if (tc.id.empty()) tc.id = sys::randomHex(8);

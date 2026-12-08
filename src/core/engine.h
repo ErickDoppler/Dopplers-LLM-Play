@@ -9,6 +9,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "core/qwen4.h"
+#include "core/strata.h"
 #include "util/json.h"
 
 struct Device { std::string id, name; unsigned long long totalMiB = 0, freeMiB = 0; };
@@ -44,6 +46,9 @@ public:
     std::string visionFor(const std::string& model);   // matching mmproj file or ""
     std::vector<Device> devices(bool refresh = false);
     bool installed();                                  // llama-server.exe is there
+    static bool isStrata(const std::string& model);    // a .strata pack: run by STRATA's engine, not llama.cpp
+    static std::string strataExe();                    // "" when it is not installed
+    static std::string strataVision(const std::string& model);
     void start();                                      // returns at once; loading goes on in the background
     void stop();                                       // also ends a model test
     static std::string modelPath(const std::string& model);   // names are relative to MODEL, full paths are kept
@@ -87,6 +92,14 @@ private:
     bool launch(const std::string& model, const Plan& p, std::string& err);
     int pickContext(const std::string& model, const std::string& vision, const std::string& backend, const Device* d);
     void killProcess();
+    bool launchStrata(const std::string& model, std::string& err);
+    Reply chatStrata(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
+                     const std::function<void(const Delta&)>& onDelta);
+    strata::Process strata_;
+    std::atomic<bool> strataOn_{false};
+    std::mutex strataTurn_;
+    qwen4::Tokenizer tok_;
+    std::string tokFor_;
     std::mutex m_, startStop_;
     EngineInfo info_;
     std::thread th_;
