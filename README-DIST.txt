@@ -16,9 +16,13 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
 
 1. Unpack this folder anywhere you can write to (not into Program Files) and keep it together.
 2. Run DopplersLLMPlay.exe. Windows may warn about an unknown publisher: the program is not signed.
-3. Settings opens by itself: download the engine and a model. NOTHING is downloaded until you press the button.
-   Engine 0.45 GB, Inkling-2-Mini model 17.6 GB, picture input 0.64 GB. Optional: the image engine and Stable
-   Diffusion XL (about 7.4 GB).
+3. The app asks you to download everything: choose your graphics card and press the button. NOTHING is downloaded
+   before that.
+     3060 (12 GB or less): about 58 GB - Inkling-2-Mini, Qwen4 Compact, image generator.
+     4080 (16 GB):         about 79 GB - the same and Qwen4 Balanced.
+     5090 (24 GB or more): about 105 GB - the same and Qwen4 Ultra.
+   You can untick parts, or press "Not now" and choose later in Settings > Models.
+
 4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
 5. In the chat, "/image your description" sends your words straight to the picture generator.
 6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window

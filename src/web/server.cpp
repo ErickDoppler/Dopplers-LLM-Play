@@ -186,7 +186,7 @@ Json setupJson() {
         Json needs = Json::array();
         for (auto& n : p.needs) needs.push(n);
         o["needs"] = needs;
-        o["installed"] = usable; o["required"] = needed;
+        o["installed"] = usable; o["required"] = needed; o["card"] = (double)p.card;
         packs.push(o);
     }
     setup["packs"] = packs; setup["ready"] = ready && cudaDriverMajor() >= 1200;
@@ -206,6 +206,9 @@ Json setupJson() {
     setup["noGpu"] = cudaDriverMajor() < 1200;
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     setup["ramGB"] = ms.ullTotalPhys / 1073741824.0; setup["freeGB"] = ms.ullAvailPhys / 1073741824.0;
+    ULARGE_INTEGER disk = {};
+    GetDiskFreeSpaceExW(sys::widen(sys::exeDir()).c_str(), &disk, nullptr, nullptr);
+    setup["diskFreeGB"] = disk.QuadPart / 1073741824.0;
     Json set = Json::object();
     for (const char* k : {"reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "anonymous_model", "model", "vision", "search_url"}) set[k] = st.str(k);
     for (const char* k : {"context", "context_max", "agent_steps", "command_timeout", "web_port", "anonymous_max_tokens"}) set[k] = st.num(k);

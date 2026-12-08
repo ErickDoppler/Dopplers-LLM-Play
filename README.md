@@ -41,8 +41,9 @@ Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) an
 > Naming them here does not mean they are affiliated with this app or endorse it.
 
 > ## ⚠️ The app downloads gigabytes of data
-> The program itself is small. On first start it offers to download the engine (0.45 GB), the model (17.6 GB) and picture
-> input (0.64 GB). Nothing is downloaded until you press the button. Downloads resume and are verified by checksum.
+> The program itself is small. On first start it asks you to download everything for your graphics card: about 58 GB
+> (3060), 79 GB (4080) or 105 GB (5090). Nothing is downloaded until you press the button. Downloads resume and are
+> verified by checksum.
 
 ## Status: 0.7.0, STRATA only
 Release 0.6.0 is the last one that also ran llama.cpp (any `.gguf`, CPU, Vulkan): use it for PCs without an NVIDIA card.
@@ -52,7 +53,8 @@ and Abiray builds. With less than 24 GB of graphics memory Inkling reads picture
 ## Install
 1. Download `DopplersLLMPlay-<version>-win64.zip` from the **Releases** page and unpack it anywhere you can write to.
 2. Run `DopplersLLMPlay.exe`. The program is not signed, so Windows may warn about an unknown publisher.
-3. Download the engine and a model in the Settings window that opens.
+3. On the first start the app asks you to download everything: choose your graphics card (3060, 4080 or 5090) and press
+   the button (about 58, 79 or 105 GB). Nothing is downloaded before that.
 
 **Tray.** Closing or minimising the window keeps the app in the system tray with nothing on the taskbar; click the icon
 to open it, right-click to exit (or change what the close button does in Settings > General). The icon shows a green dot

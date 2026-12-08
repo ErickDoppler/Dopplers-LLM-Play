@@ -148,3 +148,9 @@ Replaces the first decisions above about llama.cpp, backends and "any .gguf".
   against llama.cpp b12844 before it was removed (only difference: control tokens typed into a message stay plain text).
 * NVIDIA only (STRATA also has AMD and Intel Arc builds: not wired up, not tested).
 * One answer at a time. No chat-model LoRAs. Picture input needs STRATA's `.strata` vision file, not `mmproj`.
+
+## First run (2026-12-08)
+* On the first start a dialog asks to download everything, with a tab per card: 3060 (Qwen4 Compact), 4080 (Compact and
+  Balanced), 5090 (all three). Every tab has the engines, Inkling-2-Mini with picture input and the image generator.
+* The tab matching the found card is selected. Under 60 GB of memory Qwen4 is not ticked. Uncensored Inkling builds
+  and the CPU/Vulkan image engine are never ticked.

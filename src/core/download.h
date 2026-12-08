@@ -21,6 +21,7 @@ struct Pack {
     std::vector<PackFile> files;
     std::vector<std::string> proof;     // files under DATA that show an unpacked pack is installed
     std::vector<std::string> needs;     // packs this one cannot work without: downloaded with it
+    int card = 0;                       // smallest card set that includes it: 1 = 12 GB, 2 = 16 GB, 3 = 24 GB and more; 0 = none
     unsigned long long bytes() const;
 };
 

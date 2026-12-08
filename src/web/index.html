@@ -121,7 +121,13 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .dlg.wide{width:720px;height:min(720px,100%);display:flex;flex-direction:column}
 .dlg.wide section{flex:1;overflow:auto;padding-right:4px}
 #tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px}
-#tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#tabs button.on,#cardTabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#cardTabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+#cardTabs button small{display:block;opacity:.75;font-size:11px}
+#morePacks summary{cursor:pointer;padding:8px 0;color:var(--dim)}
+#welcomeBody{flex:1;overflow:auto;padding-right:4px}
+#welcomeBody #dlFoot{position:sticky;bottom:0;background:var(--panel);padding:6px 0;border-top:1px solid var(--line)}
+#welcomeBody #dlFoot .right{margin-top:0}
 .row{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
 .row span{flex:1;min-width:0;overflow-wrap:anywhere}
 .row small{display:block;color:var(--dim)}
@@ -254,6 +260,14 @@ pre button.pvOpen{right:68px}
 </div>
 <div id="menu" hidden></div>
 
+<div class="modal" id="welcome" hidden><div class="dlg wide">
+ <h2>Download everything to get started</h2>
+ <div class="meta">The app needs engines and models before it can answer. Choose your graphics card and press the button:
+ nothing is downloaded before that. An interrupted download continues where it stopped.</div>
+ <div id="welcomeBody"></div>
+ <div class="right"><button id="welcomeClose">Not now</button></div>
+</div></div>
+
 <div class="modal" id="setup" hidden><div class="dlg wide">
  <h2>Settings</h2>
  <div id="tabs">
@@ -290,9 +304,19 @@ pre button.pvOpen{right:68px}
    <option value="262144">256 K</option><option value="524288">512 K</option></select></div>
   <div class="field"><label>Automatic limit</label><input id="context_max" type="number" min="8192" max="1048576" step="4096" title="Upper limit of the automatic context size"></div>
   <h4>Downloads</h4>
-  <div id="packs"></div>
-  <div id="dlbox"></div>
-  <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div>
+  <div id="dlHome"><div id="downloads">
+   <div id="cardTabs">
+    <button type="button" data-card="1">I have a 3060<small>12 GB or less: Compact</small></button>
+    <button type="button" data-card="2">I have a 4080<small>16 GB: Compact and Balanced</small></button>
+    <button type="button" data-card="3">I have a 5090<small>24 GB or more: all sizes</small></button>
+   </div>
+   <div id="cardNote" class="meta"></div>
+   <div id="cardWarn" class="err"></div>
+   <div id="packs"></div>
+   <details id="morePacks"><summary>Other downloads (optional)</summary><div id="packsMore"></div></details>
+   <div id="dlFoot"><div id="dlbox"></div>
+   <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div></div>
+  </div></div>
  </section>
 
  <section data-page="imagetab">
@@ -488,7 +512,7 @@ function showMenu(x, y, entries, head) {
 }
 const closeMenu = () => { $("menu").hidden = true; };
 document.addEventListener("pointerdown", e => { if (!$("menu").hidden && !$("menu").contains(e.target)) closeMenu(); }, true);
-document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMenu(); $("askNo").click(); $("loginBox").hidden = true; $("setup").hidden = true; } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeMenu(); $("askNo").click(); $("loginBox").hidden = true; $("setup").hidden = true; if (!$("welcome").hidden) closeWelcome(); } });
 
 function withMenu(node, menu) {
   let hold = 0, held = false, x0 = 0, y0 = 0;
@@ -1065,6 +1089,7 @@ function renderState() {
   renderArtifacts();
   renderTools();
   if (!$("setup").hidden) renderSetup();
+  else if (!$("welcome").hidden) renderDownloads();
 }
 // the owner switches between the model files from the top of the window
 function renderModelPick() {
@@ -1108,27 +1133,41 @@ const NUMBERS = ["krea_lora_strength", "krea_steps", "krea_cfg", "image_steps", 
 const PLAIN = ["reasoning", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max",
                "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
+// Card sets: 1 = 12 GB or less (3060), 2 = 16 GB (4080), 3 = 24 GB or more (5090). The user's choice wins over what is found.
+const cardOf = s => +store.get("card") || (mb => mb > 20000 ? 3 : mb > 13000 ? 2 : 1)(Math.max(0, ...s.devices.map(d => d.mb)));
+const SD_PACKS = ["sd", "sd-cuda", "sdxl"], isQwen = id => id === "strata" || id.startsWith("qwen4");
+const unused = (s, p) => s.settings.image_internal === "off" && SD_PACKS.includes(p.id);     // without the built-in generator
+const inSet = (s, p) => p.card > 0 && p.card <= cardOf(s) && !unused(s, p) && !(s.ramGB < 60 && isQwen(p.id));
+const ticked = () => [...document.querySelectorAll("#downloads input:checked:not(:disabled)")].map(c => c.value);
+const gb = b => b >= 1e9 ? (b / 1073741824).toFixed(1) + " GB" : Math.ceil(b / 1048576) + " MB";
 function downloadTotal() {
-  const packs = state.setup.packs, ids = new Set([...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value));
-  for (const p of packs) if (ids.has(p.id)) for (const n of p.needs) ids.add(n);
-  const bytes = packs.filter(p => ids.has(p.id) && !p.installed).reduce((sum, p) => sum + p.bytes, 0);
-  $("dlStart").textContent = "Download selected" + (bytes ? " (" + (bytes >= 1e9 ? (bytes / 1073741824).toFixed(1) + " GB" : Math.ceil(bytes / 1048576) + " MB") + ")" : "");
+  const s = state.setup, ids = new Set(ticked());
+  for (const p of s.packs) if (ids.has(p.id)) for (const n of p.needs) ids.add(n);
+  const bytes = s.packs.filter(p => ids.has(p.id) && !p.installed).reduce((sum, p) => sum + p.bytes, 0);
+  const all = s.packs.every(p => p.installed || ids.has(p.id) === inSet(s, p));
+  $("dlStart").textContent = (all ? "Download everything" : "Download selected") + (bytes ? " (" + gb(bytes) + ")" : "");
+  $("dlStart").disabled = s.download.running || !bytes || s.noGpu;
+  $("cardWarn").textContent = s.noGpu ? "No supported graphics card was found. The language models need an NVIDIA RTX card with a current driver."
+    : bytes > s.diskFreeGB * 1073741824 ? "Not enough disk space: " + gb(bytes) + " to download, " + s.diskFreeGB.toFixed(0) + " GB free."
+    : s.ramGB < 60 ? "Qwen4 needs about 64 GB of memory and this PC has " + s.ramGB.toFixed(0) + " GB, so it is not ticked." : "";
 }
-function renderSetup() {
-  const s = state.setup, w = state.web;
+function renderDownloads() {
+  const s = state && state.setup;
   if (!s) return;
-  $("pcinfo").textContent = "Memory " + s.ramGB.toFixed(0) + " GB (" + s.freeGB.toFixed(0) + " GB free). Graphics: " +
-    (s.devices.length ? s.devices.map(d => d.id + " " + d.name).join(", ") : "none found yet");
-  $("gpuwarn").textContent = s.noGpu ? "No supported graphics card was found. The language models need an NVIDIA RTX card with a current driver." : "";
-  const box = $("packs");
-  if (redraw(box, s.packs.map(p => p.id + p.installed))) {
+  const card = cardOf(s), box = $("packs"), more = $("packsMore");
+  for (const b of $("cardTabs").children) b.classList.toggle("on", +b.dataset.card === card);
+  $("cardNote").textContent = "This PC: " + (s.devices.length ? s.devices.map(d => d.name + ", " + Math.round(d.mb / 1024) + " GB").join(", ") : "no NVIDIA card found yet") +
+    "; " + s.ramGB.toFixed(0) + " GB of memory; " + s.diskFreeGB.toFixed(0) + " GB free on this disk.";
+  if (redraw(box, [card, s.settings.image_internal, s.packs.map(p => p.id + p.installed)])) {
+    more.textContent = "";
     for (const p of s.packs) {
+      if (unused(s, p)) continue;
       const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id;
-      c.checked = !p.installed && (p.required || p.id === "vision"); c.disabled = p.installed;
+      c.checked = !p.installed && inSet(s, p); c.disabled = p.installed;
       const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : p.required ? " (needed)" : ""));
-      t.append(el("small", "", p.note)); row.append(c, t); box.append(row);
+      t.append(el("small", "", p.note)); row.append(c, t); (inSet(s, p) ? box : more).append(row);
       c.onchange = () => {        // what the choice cannot work without is ticked with it
-        if (c.checked) for (const id of p.needs) { const n = box.querySelector('input[value="' + id + '"]'); if (n && !n.disabled) n.checked = true; }
+        if (c.checked) for (const id of p.needs) { const n = $("downloads").querySelector('input[value="' + id + '"]'); if (n && !n.disabled) n.checked = true; }
         downloadTotal();
       };
     }
@@ -1137,8 +1176,28 @@ function renderSetup() {
   const d = s.download, db = $("dlbox"); db.textContent = "";
   if (d.running) db.append(downloadNode(d));
   else if (d.failed) db.append(el("div", "err", "Download failed: " + d.error));
-  $("dlStart").disabled = d.running || s.packs.every(p => p.installed);
   $("dlCancel").hidden = !d.running;
+  const missing = s.packs.some(p => inSet(s, p) && !p.installed);
+  if (!missing) store.set("unfinished", "");
+  $("welcomeClose").textContent = d.running ? "Continue in the background" : s.ready ? "Start chatting" : "Not now";
+}
+// First run (and after an interrupted first download): the same download list, in front of everything else.
+function showWelcome() {
+  $("welcomeBody").append($("downloads")); $("welcome").hidden = false;
+  delete $("packs").dataset.key;
+  renderDownloads();
+}
+function closeWelcome() {
+  $("welcome").hidden = true; $("dlHome").append($("downloads"));
+  store.set("unfinished", "");
+}
+function renderSetup() {
+  const s = state.setup, w = state.web;
+  if (!s) return;
+  $("pcinfo").textContent = "Memory " + s.ramGB.toFixed(0) + " GB (" + s.freeGB.toFixed(0) + " GB free). Graphics: " +
+    (s.devices.length ? s.devices.map(d => d.id + " " + d.name).join(", ") : "none found yet");
+  $("gpuwarn").textContent = s.noGpu ? "No supported graphics card was found. The language models need an NVIDIA RTX card with a current driver." : "";
+  renderDownloads();
 
   for (const id of PLAIN) show(id, s.settings[id]);
   $("version").textContent = "Dopplers LLM Play " + s.version;
@@ -1157,7 +1216,6 @@ function renderSetup() {
   $("krea").hidden = sd && s.settings.image_tool === "internal";
   $("image_tool").querySelector("[value=internal]").hidden = !sd;
   if (!sd && s.settings.image_tool === "internal") $("image_tool").value = "bakery";
-  for (const c of document.querySelectorAll("#packs input")) c.parentElement.hidden = !sd && ["sd", "sd-cuda", "sdxl"].includes(c.value);
   $("themeSel").value = theme();
   $("web_tls").disabled = s.settings.web === "network";
   if (s.settings.web === "network") $("web_tls").value = "on";
@@ -1302,7 +1360,10 @@ async function poll() {
       lastPainters = painters;
         renderState();
         renderLive(j.tasks.find(x => x.chat === chatId));
-        if (!asked && j.setup && !j.setup.ready) { asked = true; showSetup(); }
+        if (!asked && j.setup) {
+          asked = true;
+          if (!j.setup.ready || (store.get("unfinished") === "yes" && j.setup.packs.some(p => inSet(j.setup, p) && !p.installed))) showWelcome();
+        }
       }
     }
   } catch (e) { $("status").textContent = e.message === "please log in" ? "Please log in." : "The server is not answering."; }
@@ -1319,7 +1380,9 @@ function open(id) {
 }
 function showSetup() {
   if (!me || !me.desktop) return;
+  if (!$("welcome").hidden) closeWelcome();
   $("setup").hidden = false;
+  delete $("packs").dataset.key;
   for (const e of document.querySelectorAll("#setup [data-key]")) delete e.dataset.key;
   for (const e of document.querySelectorAll("#setup [data-last]")) delete e.dataset.last;
   tab(state && state.setup && !state.setup.ready ? "models" : store.get("tab") || "general");
@@ -1383,7 +1446,9 @@ $("project").onclick = act(async () => {
 $("compress").onclick = act(() => post("/api/compress", { chat: chatId }));
 $("openSetup").onclick = showSetup;
 $("close").onclick = () => { $("setup").hidden = true; $("tls_pfx_password").value = $("upass").value = $("upass2").value = ""; };
-$("dlStart").onclick = act(() => post("/api/download", { ids: [...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value) }));
+$("dlStart").onclick = act(() => { store.set("unfinished", "yes"); return post("/api/download", { ids: ticked() }); });
+for (const b of $("cardTabs").children) b.onclick = () => { store.set("card", b.dataset.card); renderDownloads(); };
+$("welcomeClose").onclick = closeWelcome;
 $("dlCancel").onclick = act(() => post("/api/download/cancel"));
 function tab(name) {
   if (![...$("tabs").children].some(b => b.dataset.tab === name)) name = "general";

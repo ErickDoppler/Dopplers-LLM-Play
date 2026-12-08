@@ -29,7 +29,7 @@ std::vector<Pack> catalog() {
     const int cuda = cudaDriverMajor();
     // STRATA's engines run on NVIDIA graphics cards: the current build needs a driver with CUDA 13, an older one CUDA 12.
     if (cuda >= 1200) {
-        Pack p; p.id = "engine"; p.label = "Engine for Inkling-2-Mini"; p.required = true; p.zip = true;
+        Pack p; p.id = "engine"; p.label = "Engine for Inkling-2-Mini"; p.required = true; p.zip = true; p.card = 1;
         p.note = "STRATA (github.com/Niko1221/Strata, MIT), release v0.2.25. Needs an NVIDIA RTX card.";
         if (cuda >= 1300) {
             p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda13.tar.gz", "strata-inkling.tar.gz", 445987319ull,
@@ -43,15 +43,15 @@ std::vector<Pack> catalog() {
         v.push_back(p);
     }
     {
-        Pack p; p.id = "model"; p.label = "Inkling-2-Mini (language model)"; p.required = true;
+        Pack p; p.id = "model"; p.label = "Inkling-2-Mini (language model)"; p.required = true; p.card = 1;
         p.note = "Thinking Machines Lab, Apache-2.0. Needs about 24 GB of free memory.";
         p.files = {{hf + "Inkling-2-Mini-IQ4_NL.gguf", "Inkling-2-Mini-IQ4_NL.gguf", 17627940768ull,
                     "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4"}};
         v.push_back(p);
     }
     {
-        Pack p; p.id = "vision"; p.label = "Inkling-2-Mini image input";
-        p.note = "Lets Inkling look at pictures, for every Inkling build below. Optional.";
+        Pack p; p.id = "vision"; p.label = "Inkling-2-Mini image input"; p.card = 1;
+        p.note = "Lets Inkling look at pictures, for every Inkling build below.";
         p.files = {{"https://huggingface.co/SC117/Inkling-2-Mini-abliterated-Strata/resolve/ae324ac3676b97a3f67b475ffc2534c7521ff7c4/Inkling-2-Mini-Vision.strata",
                     "Inkling-2-Mini-Vision.strata", 636526592ull, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677"}};
         v.push_back(p);
@@ -77,7 +77,7 @@ std::vector<Pack> catalog() {
 
 // Qwen4-35B-A3B runs on STRATA's engine, which needs an NVIDIA driver with CUDA 13 (580.65 or newer).
     if (cuda >= 1300) {
-        Pack e; e.id = "strata"; e.label = "Engine for Qwen4"; e.zip = true;
+        Pack e; e.id = "strata"; e.label = "Engine for Qwen4"; e.zip = true; e.card = 1;
         e.note = "STRATA (github.com/Niko1221/Strata, MIT), release v0.2.28. Needs NVIDIA driver 580.65 or newer.";
         e.files = {{"https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-q4-lite-0.1.76-windows-x86_64-cuda-cuda13.tar.gz",
                     "strata-engine.tar.gz", 694722327ull, "df4486570b63dc66cbb3a29b83451cfe9e466b2e4e48a00359db33dafcdaa59a", "strata\\engine"}};
@@ -90,7 +90,7 @@ std::vector<Pack> catalog() {
             for (auto& c : local) if (c == '/') c = '\\';
             return PackFile{q + name, local, size, sha};
         };
-        Pack s; s.id = "qwen4"; s.label = "Qwen4 shared files";
+        Pack s; s.id = "qwen4"; s.label = "Qwen4 shared files"; s.card = 1;
         s.note = "Lookup table, draft file, picture reader and tokenizer: needed once, for any Qwen4 size below.";
         s.files = {file("tokenizer/tokenizer.json", 13305274ull, "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e"),
                    file("Qwen4-35B-A3B-PLE-Q8_0.gguf", 21760423792ull, "d40e5a44c5859d1a9c215c219feb1108d212898f8f3b74565703e3147d7bbf56"),
@@ -98,8 +98,8 @@ std::vector<Pack> catalog() {
                    file("Qwen4-35B-A3B-Vision.strata", 893190144ull, "950cf1924f70cc7022d77a8608e2530441c877c4668095571392ded39f2005b0")};
         v.push_back(s);
 
-        auto size = [&](const char* id, const char* label, const char* what, const char* name, unsigned long long bytes, const char* sha) {
-            Pack p; p.id = id; p.label = label;
+        auto size = [&](const char* id, const char* label, const char* what, const char* name, unsigned long long bytes, const char* sha, int card) {
+            Pack p; p.id = id; p.label = label; p.card = card;
             p.note = std::string(what) + " Uncensored: a third-party build by SC117 with the model's refusals removed. It also follows "
                      "harmful requests. Not made or checked by Qwen or by this app. Needs about 64 GB of memory.";
             p.files = {file(name, bytes, sha)};
@@ -107,11 +107,11 @@ std::vector<Pack> catalog() {
             v.push_back(p);
         };
         size("qwen4-compact", "Qwen4-35B-A3B Compact (fastest)", "The smallest and least accurate; most of it fits on a 12 GB card.",
-             "Qwen4-35B-A3B-Compact-abliterated.strata", 11489329152ull, "38360e9a979b538e88f13b9225b635a2db817d5f8a2db7a6fbdb3d6922cb4e3b");
+             "Qwen4-35B-A3B-Compact-abliterated.strata", 11489329152ull, "38360e9a979b538e88f13b9225b635a2db817d5f8a2db7a6fbdb3d6922cb4e3b", 1);
         size("qwen4-balanced", "Qwen4-35B-A3B Balanced", "Nearly as accurate as the full model, about a third of Compact's speed on 12 GB.",
-             "Qwen4-35B-A3B-Balanced-abliterated.strata", 22636199936ull, "36d6f96974e0ac008a70b156fec4af4107b58d5467d872cc75039152c13fef01");
+             "Qwen4-35B-A3B-Balanced-abliterated.strata", 22636199936ull, "36d6f96974e0ac008a70b156fec4af4107b58d5467d872cc75039152c13fef01", 2);
         size("qwen4-ultra", "Qwen4-35B-A3B Ultra (most accurate)", "The largest, for cards with much video memory.",
-             "Qwen4-35B-A3B-Ultra-abliterated.strata", 28078309376ull, "884b493fd949ef5dd7c0a5011e2fc4178e144af1c70ee6541f7716ad2be95cb0");
+             "Qwen4-35B-A3B-Ultra-abliterated.strata", 28078309376ull, "884b493fd949ef5dd7c0a5011e2fc4178e144af1c70ee6541f7716ad2be95cb0", 3);
     }
     const std::string sd = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1158-b3319c0/";
     {
@@ -123,16 +123,16 @@ std::vector<Pack> catalog() {
         v.push_back(p);
     }
     if (cuda >= 1200) {
-        Pack p; p.id = "sd-cuda"; p.label = "Image engine for CUDA (NVIDIA)"; p.zip = true;
-        p.note = "Faster pictures on NVIDIA graphics cards. Optional.";
+        Pack p; p.id = "sd-cuda"; p.label = "Image engine for CUDA (NVIDIA)"; p.zip = true; p.card = 1;
+        p.note = "Faster pictures on NVIDIA graphics cards.";
         p.files = {{sd + "sd-master-b3319c0-bin-win-cuda12-x64.zip", "sd-cuda.zip", 428091520ull, "46cb539d4539dcf8981f60a194853c8b7c547675b8808d1e69aab5787f9d81d1", "sd\\cuda"},
                    {sd + "cudart-sd-bin-win-cu12-x64.zip", "sd-cudart.zip", 563452046ull, "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", "sd\\cuda"}};
         p.proof = {"sd\\cuda\\sd-cli.exe", "sd\\cuda\\cudart64_12.dll"};
         v.push_back(p);
     }
     {
-        Pack p; p.id = "sdxl"; p.label = "Stable Diffusion XL Base 1.0 and its fixed VAE";
-        p.note = "Image model by Stability AI (CreativeML Open RAIL++-M licence); VAE by madebyollin (MIT). Optional.";
+        Pack p; p.id = "sdxl"; p.label = "Stable Diffusion XL Base 1.0 and its fixed VAE"; p.card = 1;
+        p.note = "Image model by Stability AI (CreativeML Open RAIL++-M licence); VAE by madebyollin (MIT).";
         p.files = {{"https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors", "SD\\sd_xl_base_1.0.safetensors",
                     6938078334ull, "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"},
                    {"https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/main/sdxl_vae.safetensors", "SD\\sdxl_vae.safetensors",
