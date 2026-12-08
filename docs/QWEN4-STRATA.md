@@ -117,6 +117,21 @@ Columns: tokens per second for a free-text answer, for writing a program out aga
 | Balanced | fast, MTP 2, chunk 1024 | 39.1 | 75.5 | 1291 |
 | Balanced | **fast, MTP 1, chunk 1024 (new default)** | **42.1** | **70.8** | **1286** |
 
+### Compact (11.49 GB, fast mode)
+| Setting | Chat | Code | Read | Experts on the card |
+|---|---|---|---|---|
+| MTP 1, chunk 1024 | 128.9 | 138.2 | 3023 | 56 % |
+| MTP 1, chunk 256 | 128.2 | 168.3 | 1901 | 72 % |
+| **MTP 2, chunk 256 (default for small packs)** | **122.9** | **192.1** | **1901** | 72 % |
+| MTP off, chunk 1024 | 110.0 | 112.4 | 3735 | 73 % |
+| MTP 1, chunk 1024, no picture reader | 121.0 | 161.4 | 2136 | 75 % |
+
+Answers, thinking, tool call and picture reading were correct. Quality was not compared beyond that (STRATA's own
+measure: Compact picks the original's next word 89 % of the time, Balanced 97 %). With `strata_chunk` and `strata_spec`
+at 0 the app uses chunk 256 and 2 drafts for packs under 16 GiB, chunk 1024 and 1 draft for larger ones.
+
+BIOS on this PC: PCIe 4.0 x16 and Resizable BAR are in use; memory runs at 3200 (kits rated 3600), not tried at 3600.
+
 Through the app, after warming up, Balanced answered at 52–55 tok/s (tool calls, saved file, 99 % of the earlier chat
 reused). Answers, thinking, tool calls and picture reading were correct in fast mode.
 
@@ -124,7 +139,7 @@ reused). Answers, thinking, tool calls and picture reading were correct in fast 
 bus while the engine's one processor thread waits (`--threads` is ignored). 215–285 W while working. The share on the
 card decides the speed, so a smaller pack is the main remaining lever.
 
-**Not tried yet:** the Compact pack (11.5 GB); the 4-bit Unsloth GGUF the videos used (STRATA needs it converted with
+**Not tried yet:** the 4-bit Unsloth GGUF the videos used (STRATA needs it converted with
 their Python tools) and llama.cpp with its expert cache. Loading takes about 2 minutes each time; not investigated.
 One picture took 12 s to encode in one run (1.2 s in another); watch it.
 

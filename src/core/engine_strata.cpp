@@ -72,10 +72,13 @@ bool Engine::launchStrata(const std::string& model, std::string& err) {
     int context = st.num("context") > 0 ? st.num("context") : std::min(65536, std::max(8192, st.num("context_max")));
     std::vector<std::string> args = {"--serve", "--model", pack, "--ple-gguf", ple, "--max-ctx", std::to_string(context),
                                      "--device", "0", "--kv", "int8", "--vram-reserve-mib", std::to_string(std::max(0, st.num("strata_reserve")))};
-    if (st.num("strata_chunk") > 0) args.insert(args.end(), {"--chunk", std::to_string(std::max(64, std::min(4096, st.num("strata_chunk"))))});
-    if (!mtp.empty() && st.str("strata_mtp") != "off") {
-        args.insert(args.end(), {"--mtp", mtp, "--spec", std::to_string(std::max(1, std::min(8, st.num("strata_spec"))))});
-    }
+    // measured on a 12 GB card: a small pack mostly fits on it, so room for experts counts for more than big chunks,
+    // and two drafts pay off; with the large packs it is the other way round
+    const bool small = sys::fileSize(pack) < 16ull << 30;
+    const int chunk = st.num("strata_chunk") > 0 ? st.num("strata_chunk") : (small ? 256 : 1024);
+    const int spec = st.num("strata_spec") > 0 ? st.num("strata_spec") : (small ? 2 : 1);
+    args.insert(args.end(), {"--chunk", std::to_string(std::max(64, std::min(4096, chunk)))});
+    if (!mtp.empty() && st.str("strata_mtp") != "off") args.insert(args.end(), {"--mtp", mtp, "--spec", std::to_string(std::min(8, spec))});
     if (!vision.empty()) args.insert(args.end(), {"--vision", vision});
     // the engine learns which experts get used; keep that with the app, not in the user's profile folder
     const std::string usage = sys::join(sys::dataDir(), "strata\\usage");
