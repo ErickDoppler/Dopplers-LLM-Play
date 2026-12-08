@@ -1,0 +1,69 @@
+# Qwen4-35B-A3B with STRATA: findings and plan (branch `llmplay_qwen4`)
+
+Investigated 2026-12-08. STRATA read at commit `7f7dda3` (release v0.2.28, Qwen4 engine 0.1.76).
+
+## The model
+- [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B): Apache-2.0, 35 B parameters with about 3 B active per
+  token, plus a 20 B n-gram table and an MTP draft layer; text and images; up to 1M tokens of context.
+- 40 layers: 30 Gated DeltaNet (recurrent) and 10 sparse attention; 256 experts per layer, 8 + 1 used.
+- Thinking is on by default: `reasoning_effort` xhigh, high (default), low, off.
+- Recommended sampling: thinking `temp 1.0, top_p 0.95, top_k 20`; no thinking `temp 0.7, top_p 0.80, top_k 20,
+  presence_penalty 1.5`.
+
+## STRATA today
+- [Niko1221/Strata](https://github.com/Niko1221/Strata): MIT, created 2026-09-24, very active (about 56k stars, 2.5k
+  open items). Releases several times a week, so we must pin a version.
+- Size: about 167k lines of C++/CUDA/HIP/SYCL/Metal engine (the Qwen4 part `engine/src/q4lite` alone about 48k), about
+  75k lines of Python server, a Tauri + React desktop app and a terminal app.
+- Idea: the card holds the always-used weights and the most used experts, RAM holds all experts (the processor computes
+  the missing ones at the same time), the SSD/RAM holds the n-gram table.
+- Qwen4 has its own engine, `strata-q4-lite`, with a **line protocol on stdin/stdout** (`--serve`): token ids in, token
+  ids out (`GEN` ... `T id` ... `STAT`, `DONE`), `STOP`, `QUIT`; it reuses the conversation prefix by itself. It has **no
+  tokenizer**: chat template, tool-call parsing and the HTTP APIs are the Python server's job.
+
+## Can we rewrite it our way?
+| Option | What it means | Verdict |
+|---|---|---|
+| **A. Their engine, our program** | Ship/download their prebuilt `strata-q4-lite`; write in C++ what their Python server does: Qwen4 tokenizer, chat template with thinking and tools, tool-call parser, protocol client. No Python. | **Recommended** |
+| B. llama.cpp only | Our llama.cpp b12844 already knows `qwen4exp` and has `--spec-type draft-mtp`. Least work, but no STRATA placement. | Keep as second runner and as the speed baseline |
+| C. Rewrite the engine | Tens of thousands of lines of hand-tuned CUDA, moving weekly. Needs Visual Studio 2022 and CUDA 13 (this PC has CUDA 11.8 only). | Not worth it |
+
+Option A keeps llama.cpp for every other `.gguf` (Inkling, the uncensored builds, the visitors' model).
+
+## Files (Hugging Face `strata-engine/Qwen4-35B-A3B-Strata`)
+| File | Size | Note |
+|---|---|---|
+| Compact `.strata` | 11.49 GB | made for 12 GB cards; picks the original's next word 89.3 % of the time |
+| Balanced `.strata` | 22.64 GB | made for 24 GB cards; 96.8 % |
+| Ultra `.strata` | 28.08 GB | made for 32 GB cards; 97.6 % |
+| PLE table Q4 / Q8 | 11.52 / 21.76 GB | one of them is required; stays in RAM or on the SSD |
+| MTP `.strata` | 0.38 GB | draft file |
+| Vision `.strata` | 0.89 GB | pictures (not yet measured by STRATA with these packs) |
+| Engine, Windows CUDA 13 | 0.69 GB | `strata-q4-lite-0.1.76-windows-x86_64-cuda-cuda13.tar.gz` from the GitHub release |
+
+This PC: RTX 3080 Ti 12 GB, 128 GB RAM (65 GB free at the time), NVMe, 2.8 TB free on E:.
+
+## Speed settings to measure
+Published by others, not measured here. RTX 4070 12 GB, Linux, Unsloth UD-Q4_K_XL:
+no MTP 104 tok/s, MTP with 2 or 3 drafts 133 tok/s (+28 %; +32 % with thinking), 4 drafts no better. On text that repeats
+the context (agent turns), suffix-lookup drafting without MTP was faster (about 300 against 240).
+
+To sweep here, one change at a time: `--mtp` on/off, `--spec` 2/3/4, `--spec-min-p`, `--lookup`/suffix drafting,
+`--kv int8|fp8|k8v4`, `--kv-resident`, `--prefill`, `--vram-reserve-mib`, pack Compact against Balanced, PLE Q4 against
+Q8, and the same questions through llama.cpp with `draft-mtp`.
+
+## Ideas to bring over
+1. **Preview window** beside the chat: HTML, SVG, Markdown, tables and code the model makes, shown live in a sandbox,
+   with resize, reload and full screen. File cards in the answer with **Open**.
+2. **Monitor** page: tokens per second (prompt and answer), time to first token, draft acceptance, video memory, RAM.
+3. **Context ring**: how full the context is and what fills it.
+4. **OpenAI and Anthropic compatible API**, so coding tools can use the local model.
+5. Qwen4's own thinking levels, and reuse of the conversation between turns.
+6. Later candidates: plan and question cards, task tree and subagents, MCP client, auto-tune, "done" sound.
+
+## Steps
+1. Download engine and files (needs the owner's yes), run STRATA's engine by hand once.
+2. `runner` interface in the app with two implementations: llama.cpp (as now) and STRATA.
+3. C++: tokenizer, template, tool parser; tests against the reference `encoding_qwen4.py` outputs.
+4. Speed sweep, pick defaults.
+5. Preview window, monitor, then the API.
