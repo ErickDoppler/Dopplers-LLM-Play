@@ -1115,6 +1115,12 @@ const NUMBERS = ["krea_lora_strength", "krea_steps", "krea_cfg", "image_steps", 
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
                "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
+function downloadTotal() {
+  const packs = state.setup.packs, ids = new Set([...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value));
+  for (const p of packs) if (ids.has(p.id)) for (const n of p.needs) ids.add(n);
+  const bytes = packs.filter(p => ids.has(p.id) && !p.installed).reduce((sum, p) => sum + p.bytes, 0);
+  $("dlStart").textContent = "Download selected" + (bytes ? " (" + (bytes >= 1e9 ? (bytes / 1073741824).toFixed(1) + " GB" : Math.ceil(bytes / 1048576) + " MB") + ")" : "");
+}
 function renderSetup() {
   const s = state.setup, w = state.web;
   if (!s) return;
@@ -1132,8 +1138,13 @@ function renderSetup() {
       c.checked = !p.installed && (p.required || p.id === "vision"); c.disabled = p.installed;
       const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : p.required ? " (needed)" : ""));
       t.append(el("small", "", p.note)); row.append(c, t); box.append(row);
+      c.onchange = () => {        // what the choice cannot work without is ticked with it
+        if (c.checked) for (const id of p.needs) { const n = box.querySelector('input[value="' + id + '"]'); if (n && !n.disabled) n.checked = true; }
+        downloadTotal();
+      };
     }
   }
+  downloadTotal();
   const d = s.download, db = $("dlbox"); db.textContent = "";
   if (d.running) db.append(downloadNode(d));
   else if (d.failed) db.append(el("div", "err", "Download failed: " + d.error));

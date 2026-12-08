@@ -24,6 +24,8 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
 5. In the chat, "/image your description" sends your words straight to the picture generator.
 6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window
    switches models; Settings > Web access chooses the model for anonymous visitors.
+7. NVIDIA cards (driver 580.65 or newer, about 64 GB of memory): Qwen4-35B-A3B, uncensored, in three sizes.
+   Tick one in Settings > Models > Downloads; the engine it needs is ticked with it. 35 to 52 GB.
 
 Updating: choose Exit in the tray menu, then copy the new folder over the old one. Models, chats and settings stay.
 

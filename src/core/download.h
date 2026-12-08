@@ -20,6 +20,7 @@ struct Pack {
     bool zip = false;                   // unpacked under DATA, otherwise stored in MODEL
     std::vector<PackFile> files;
     std::vector<std::string> proof;     // files under DATA that show an unpacked pack is installed
+    std::vector<std::string> needs;     // packs this one cannot work without: downloaded with it
     unsigned long long bytes() const;
 };
 

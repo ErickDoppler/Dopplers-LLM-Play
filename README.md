@@ -1,8 +1,9 @@
 # Dopplers LLM Play
 
 A native Windows app that runs a language model on your own PC and chats with it, with picture input.
-Main model: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF); any `.gguf` chat model can be used.
-Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU). No Python, no cloud.
+Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) or any `.gguf` chat model, run by
+[llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU); and on NVIDIA cards **Qwen4-35B-A3B**, run by
+[STRATA](https://github.com/Niko1221/Strata). No Python, no cloud.
 
 ## ⚠️ $\color{red}{\textbf{DISCLAIMER: READ BEFORE USE}}$ ⚠️
 
@@ -31,6 +32,7 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > [leejet](https://github.com/leejet/stable-diffusion.cpp) (stable-diffusion.cpp) ·
 > Microsoft (WebView2, Windows) · NVIDIA (CUDA libraries) · Thinking Machines Lab (Inkling-2-Mini) ·
 > AtomicChat, Abiray, OpenUncensored and nokeepai (uncensored model builds) ·
+> Niko1221 (STRATA engine) · Qwen (Qwen4-35B-A3B) · SC117 (uncensored Qwen4 builds) ·
 > Stability AI (Stable Diffusion XL) · madebyollin (SDXL VAE) ·
 > [Dopplers Bakery](https://github.com/ErickDoppler/Dopplers-Bakery) and
 > [Doppler's 3D Curtain](https://github.com/ErickDoppler/Dopplers-3D-Curtain), with the models and components they use
@@ -44,7 +46,7 @@ Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) (CUDA, Vulkan or CPU)
 > input (346 MB) and, on NVIDIA cards, the CUDA libraries (0.66 GB). Nothing is downloaded until you press the button.
 > Downloads resume and are verified by checksum.
 
-## Status: release 0.5.5
+## Status: release 0.6.0
 Chat, web access with users, the assistant's file, build and web tools with permission questions, pictures, sound,
 speech, video and 3D, tray icon, switching between models. Tested on one PC with an NVIDIA card; **not yet tested on
 Intel or AMD graphics**. The uncensored model builds offered for download have not been run with this app.
@@ -65,6 +67,29 @@ picture input file: AtomicChat (Q4_K, 17.2 GB), Abiray (IQ4_NL, 15.6 GB) and nok
 Their refusals are removed, so they also follow harmful requests; neither Thinking Machines Lab nor this app has made
 or checked them. Nothing is selected for you.
 
+## Qwen4-35B-A3B (NVIDIA cards)
+In **Settings > Models > Downloads** tick one size; the engine and the shared files are ticked with it, and the button
+shows the total. Nothing else has to be installed or copied.
+
+| Size | Model file | Speed on an RTX 3080 Ti 12 GB (chat) | Picks the same next word as the original* |
+|---|---|---|---|
+| Compact | 11.5 GB | about 120 tokens per second | 89 % |
+| Balanced | 22.6 GB | about 42 (52-55 in the app once warmed up) | 97 % |
+| Ultra | 28.1 GB | about 31 | not listed here |
+
+\* STRATA's own measure; not checked by this app.
+
+- The first size also brings the STRATA engine (0.7 GB) and shared files (23 GB).
+- Needs an NVIDIA RTX card (20 series or newer) with driver **580.65 or newer**, about **64 GB of RAM**, and an SSD is
+  strongly advised. Measured only on the PC above. Without such a driver these downloads are not offered.
+- Loading takes about two minutes from a hard drive.
+- All three are third-party **uncensored** builds (SC117): refusals are removed, so they also follow harmful requests.
+  Neither Qwen nor this app has made or checked them.
+- If you have not chosen a model, an installed Qwen4 becomes the one that is used.
+
+Details and measurements: [docs/QWEN4-STRATA.md](docs/QWEN4-STRATA.md).
+
+## Switching models
 With more than one model in `MODEL`, a list at the top of the app's window switches between them (when no task is
 running).
 
@@ -75,7 +100,8 @@ loads again at each change between you and a visitor, which can take minutes; yo
 
 ## Requirements
 - Windows 10 (1803 or newer) or 11, 64-bit.
-- For Inkling-2-Mini: **32 GB RAM** and about 20 GB of free disk space.
+- For Inkling-2-Mini: **32 GB RAM** and about 20 GB of free disk space. For Qwen4 see above (about 64 GB RAM,
+  35 to 52 GB of disk space).
 - Optional GPU: NVIDIA (CUDA or Vulkan), AMD or Intel (Vulkan, integrated graphics included).
 - [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) (for the engine) and the
   Microsoft Edge WebView2 Runtime (for the window; without it the chat opens in your browser). Most PCs have both.
@@ -219,8 +245,8 @@ minute; a 3D model about 1.5 minutes; the 5 s video about 2 minutes.
 ## Folders
 ```
 DopplersLLMPlay.exe
-DATA\     settings.csv, users.csv, PlayUsers.exe, engine (runtime\), logs\
-MODEL\    .gguf files, SD\ (image models), LORAs\
+DATA\     settings.csv, users.csv, PlayUsers.exe, engines (runtime\, strata\), logs\
+MODEL\    .gguf files, Qwen4\, SD\ (image models), LORAs\
 OUTPUT\   chats and files, per user (default\, anonymous\, <user name>\)
 ```
 Settings are in `DATA\settings.csv` (restart the app after editing it by hand), users in `DATA\users.csv`.
