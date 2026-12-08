@@ -52,6 +52,49 @@ To sweep here, one change at a time: `--mtp` on/off, `--spec` 2/3/4, `--spec-min
 `--kv int8|fp8|k8v4`, `--kv-resident`, `--prefill`, `--vram-reserve-mib`, pack Compact against Balanced, PLE Q4 against
 Q8, and the same questions through llama.cpp with `draft-mtp`.
 
+## Speed research (2026-12-08)
+
+Other people's measurements, **none on an RTX 3080 Ti and none on an NVIDIA card under Windows**. Nothing here has been
+run on this PC yet.
+
+### What to try with STRATA, in this order
+| # | Change | Reported effect | Cost / risk |
+|---|---|---|---|
+| 1 | MTP on, `--spec` 1, 2, 3 | RTX 3060 12 GB: 71 → 97 tok/s; RTX 4070: +28 % at 2–3 drafts, 4 no better | about 1 GB video memory |
+| 2 | `--kv int8` (our default) against `fp16` | prompt reading +20–37 % on RTX cards (3060: 1430 → 1960 tok/s) | none seen |
+| 3 | Suffix / lookup drafting, with and without MTP | on repeated text (code edits, agent turns) about 300 against 240 tok/s | none |
+| 4 | Pack: Balanced against Ultra | fewer experts miss the card (see below) | another 22.6 GB download |
+| 5 | Environment `STRATA_NV_Q4=1` (CUDA 13 package, driver 580.65+; here 621.01) | RTX 3060 decode with MTP 77 → 83 (+8 %), RTX 3090 +15 %, prompt +25 % | 2–3 GB more video memory, answers may differ slightly; `STRATA_NV_Q4_EXACT=1` keeps them identical |
+| 6 | `--vram-reserve-mib`, expert usage profile, `--chunk` | not measured by others | none |
+
+### Expect less than the headline numbers
+The pack size matters most on 12 GB. One report ([issue 7953](https://github.com/Niko1221/Strata/issues/7953), RTX 3060
+12 GB, Linux, STRATA 0.2.26): Compact with every expert on the card 62 tok/s; **Balanced with 37 % of experts in RAM
+22.8 tok/s** (18–38). The videos' 97 tok/s was a 4-bit model on a different build. Ultra is larger than Balanced. The
+same issue reports that a self-converted GGUF pack was far faster than the Balanced `.strata` pack (101.5 against about
+10 tok/s on a 3070 Ti 16 GB); the maintainers have not confirmed it.
+
+### llama.cpp as the second runner and baseline
+| Setting | Reported effect |
+|---|---|
+| `--n-cpu-moe N` plus `--moe-cache-mib M` | the largest gain for a model bigger than the card: 3070 Ti 16 GB 21 → 48 tok/s; 4090 32 → 143 (best case, repeated prompt) |
+| `-b 2048 -ub 2048` | prompt reading 157 → 394 tok/s |
+| `--spec-type draft-mtp --spec-draft-n-max 1` or `2` | 4090: 158 without, 178 with 1, 170 with 2 |
+| `--spec-type ngram-mod` | code edits 27 → 86 tok/s (Mac) |
+| `-ctk f16 -ctv f16 -ub 1024` with MTP on RTX 30 | with `q8_0` and MTP the cache is converted on every call; 3060: about 40 → 53 tok/s in long chats ([issue 33776](https://github.com/ggml-org/llama.cpp/issues/33776)) |
+| `-np 1`, n-gram table kept off the card (`-ot per_layer_token_embd=CPU`) | frees video memory |
+
+Check the flag names against `llama-server --help` of our build before the sweep.
+
+### Not usable here
+RadixArk's DFlash2 drafter needs SGLang and the NVFP4 model; STRATA's DFlash2 path is for RTX 50 cards only.
+
+### Other sources
+[Unsloth guide](https://unsloth.ai/docs/models/qwen4),
+[computingforgeeks (Ollama and llama.cpp on a 4090)](https://computingforgeeks.com/run-qwen4-35b-a3b-locally/),
+[STRATA v0.2.28](https://github.com/Niko1221/Strata/releases/tag/v0.2.28), videos
+[1](https://www.youtube.com/watch?v=hHgydmiZf4M) and [2](https://www.youtube.com/watch?v=IDbTaNZjEfA).
+
 ## Ideas to bring over
 1. **Preview window** beside the chat: HTML, SVG, Markdown, tables and code the model makes, shown live in a sandbox,
    with resize, reload and full screen. File cards in the answer with **Open**.
