@@ -147,6 +147,21 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #menu button:hover{background:var(--line)}
 #menu .head{padding:4px 12px;color:var(--dim);font-size:12px}
 .note{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:90vw;overflow-wrap:anywhere;background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:8px 14px;z-index:30}
+#preview{width:var(--pw,44vw);flex:none;display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel);border-left:1px solid var(--line)}
+#preview.full{position:fixed;inset:0;width:auto;z-index:8}
+#pvGrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none;z-index:2}
+#preview.drag iframe{pointer-events:none}
+#pvHead{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+#pvHead span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px}
+#pvHead button{font-size:13px;padding:3px 9px}
+#pvSource.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#pvBody{flex:1;overflow:auto;background:var(--bg);min-height:0}
+#pvBody iframe{border:0;width:100%;height:100%;display:block;background:#fff}
+#pvBody pre{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 Consolas,monospace}
+#pvBody table{border-collapse:collapse;margin:10px;font-size:13px}
+#pvBody td,#pvBody th{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
+.pvText{padding:12px 18px;overflow-wrap:anywhere}
+pre button.pvOpen{right:68px}
 #shade{display:none}
 /* phones, also held sideways, and small touch screens: the side panels slide in over the chat */
 @media (max-width:760px), (pointer:coarse) and (max-width:1100px){
@@ -160,6 +175,8 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
  input,select,textarea{font-size:16px}
  #effort{font-size:16px}
  aside{position:fixed;top:0;bottom:0;z-index:5;box-shadow:0 0 30px #000;width:min(82vw,320px)!important}
+ #preview{position:fixed;inset:0;width:auto;z-index:8}
+ #pvGrip{display:none}
  #left{left:0}#right{right:0}
  .grip{display:none}
  #shade.on{display:block;position:fixed;inset:0;background:#0007;z-index:4}
@@ -227,6 +244,11 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
   </div>
   <div id="arts"></div>
  </aside>
+ <section id="preview" hidden>
+  <div id="pvGrip"></div>
+  <div id="pvHead"><span id="pvName"></span><button id="pvSource">Source</button><button id="pvReload" title="Run again">&#8635;</button><button id="pvSave">Save</button><button id="pvFull" title="Full screen">&#9974;</button><button id="pvClose" title="Close">&#10005;</button></div>
+  <div id="pvBody"></div>
+ </section>
  <!-- inside #app: the app is its own layer on phones, and the panels must lie above this shade -->
  <div id="shade"></div>
 </div>
@@ -578,6 +600,7 @@ function markdown(box, src) {
       const pre = el("pre"), b = el("button", "", "Copy");
       b.onclick = () => copy(code, b);
       pre.append(el("code", "", code), b); box.append(pre);
+      previewButton(pre, part.split("\n")[0].trim(), code);
       return;
     }
     for (const block of part.split(/\n{2,}/)) {
@@ -608,6 +631,7 @@ function attachments(files) {
     }
     else {
       const a = el("a", "chip", name); a.href = url; a.download = name; a.style.color = "inherit"; box.append(a);
+      if (PREVIEWABLE.test(name)) { const v = el("button", "chip", "Preview"); v.onclick = () => previewFile(f, name); box.append(v); }
       if (me && me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: f }))(); };
     }
   }
@@ -909,6 +933,7 @@ function artifactMenu(f, x, y) {
     : [["Download", () => saveFiles([f])]];
   showMenu(x, y, own.concat([
     ["Attach to the message", () => attachFiles([f])],
+    ...(PREVIEWABLE.test(f.name) ? [["Preview", () => previewFile(f.path, f.name)]] : []),
     ["Rename...", () => renameFile(f)],
     ["Delete", () => deleteFiles([f])]
   ]), f.name);
@@ -1090,6 +1115,12 @@ const NUMBERS = ["krea_lora_strength", "krea_steps", "krea_cfg", "image_steps", 
 const PLAIN = ["reasoning", "backend", "context", "web", "web_tls", "anonymous", "web_port", "web_host", "tls_pfx", "context_max", "threads",
                "parallel", "agent_steps", "command_timeout", "search_url", "anonymous_max_tokens", "anonymous_model", "image_tool", "image_internal", "krea_backend", "krea_model", "krea_lora", "krea_lora_strength", "krea_steps", "krea_cfg", "krea_sampler", "krea_scheduler", "image_backend", "image_enhance",
                "image_model", "image_vae", "image_negative", "image_steps", "image_cfg", "image_sampler", "image_scheduler", "bakery_path", "anonymous_images", "curtain_path", "speaker", "tray"];
+function downloadTotal() {
+  const packs = state.setup.packs, ids = new Set([...document.querySelectorAll("#packs input:checked:not(:disabled)")].map(c => c.value));
+  for (const p of packs) if (ids.has(p.id)) for (const n of p.needs) ids.add(n);
+  const bytes = packs.filter(p => ids.has(p.id) && !p.installed).reduce((sum, p) => sum + p.bytes, 0);
+  $("dlStart").textContent = "Download selected" + (bytes ? " (" + (bytes >= 1e9 ? (bytes / 1073741824).toFixed(1) + " GB" : Math.ceil(bytes / 1048576) + " MB") + ")" : "");
+}
 function renderSetup() {
   const s = state.setup, w = state.web;
   if (!s) return;
@@ -1107,8 +1138,13 @@ function renderSetup() {
       c.checked = !p.installed && (p.required || p.id === "vision"); c.disabled = p.installed;
       const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : p.required ? " (needed)" : ""));
       t.append(el("small", "", p.note)); row.append(c, t); box.append(row);
+      c.onchange = () => {        // what the choice cannot work without is ticked with it
+        if (c.checked) for (const id of p.needs) { const n = box.querySelector('input[value="' + id + '"]'); if (n && !n.disabled) n.checked = true; }
+        downloadTotal();
+      };
     }
   }
+  downloadTotal();
   const d = s.download, db = $("dlbox"); db.textContent = "";
   if (d.running) db.append(downloadNode(d));
   else if (d.failed) db.append(el("div", "err", "Download failed: " + d.error));
@@ -1427,6 +1463,84 @@ $("loginForm").onsubmit = async e => {
 };
 addEventListener("pagehide", () => { if (anon) fetch("/api/bye", { method: "POST", headers: headers(), body: "{}", keepalive: true }); });
 addEventListener("pageshow", e => { if (e.persisted) { reset(); poll(); } });
+// ---------- the preview window: what the assistant made, shown beside the chat ----------
+// Pages run in a sandbox of their own: no access to the app, its sign-in or the internet.
+const PREVIEWABLE = /\.(html?|svg|md|markdown|txt|csv|json|js|mjs|css|py|c|cc|cpp|h|hpp|cs|java|rs|go|sh|bat|ps1|ini|cfg|toml|yaml|yml|xml|log)$/i;
+let shown = null;                          // {name, text, path}
+function csvTable(text) {
+  const rows = [], table = el("table");
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length && rows.length < 2000; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += c; }
+    else if (c === '"') quoted = true;
+    else if (c === "," || c === ";" && !text.includes(",")) { row.push(cell); cell = ""; }
+    else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (c !== "\r") cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  rows.forEach((r, i) => { const tr = el("tr"); for (const v of r) tr.append(el(i ? "td" : "th", "", v)); table.append(tr); });
+  return table;
+}
+function drawPreview() {
+  const box = $("pvBody"), source = $("pvSource").classList.contains("on"), n = shown.name;
+  box.textContent = "";
+  const page = /\.(html?|svg)$/i.test(n);
+  $("pvSource").hidden = !page && !/\.(md|markdown|csv)$/i.test(n);
+  $("pvReload").hidden = !page || source;
+  if (page && !source) {
+    const f = el("iframe");
+    f.setAttribute("sandbox", "allow-scripts allow-modals allow-pointer-lock");
+    f.srcdoc = /\.svg$/i.test(n) ? "<!doctype html><meta charset=utf-8><body style='margin:0;background:#fff'>" + shown.text : shown.text;
+    box.append(f);
+  } else if (/\.(md|markdown)$/i.test(n) && !source) { const d = el("div", "body pvText"); markdown(d, shown.text); box.append(d); }
+  else if (/\.csv$/i.test(n) && !source) box.append(csvTable(shown.text));
+  else box.append(el("pre", "", shown.text.slice(0, 2000000)));
+}
+function openPreview(name, text, path) {
+  shown = { name, text, path: path || "" };
+  $("pvName").textContent = name; $("pvName").title = name;
+  $("preview").hidden = false; $("pvSource").classList.remove("on");
+  if (narrow()) { panel("left", false); panel("right", false); }
+  drawPreview();
+}
+async function previewFile(path, name) {
+  try {
+    const r = await fetch(fileUrl(path), { headers: headers(), cache: "no-store" });
+    if (!r.ok) throw new Error(r.status === 404 ? name + " is not there any more" : "the server answered " + r.status);
+    openPreview(name, await r.text(), path);
+  } catch (e) { await tell("The preview failed: " + e.message); }
+}
+$("pvClose").onclick = () => { $("preview").hidden = true; $("preview").classList.remove("full"); $("pvBody").textContent = ""; shown = null; };
+$("pvReload").onclick = () => shown && drawPreview();
+$("pvSource").onclick = () => { $("pvSource").classList.toggle("on"); drawPreview(); };
+$("pvFull").onclick = () => $("preview").classList.toggle("full");
+$("pvSave").onclick = () => {
+  if (!shown) return;
+  if (shown.path) { me.desktop ? reveal(shown.path) : download(fileUrl(shown.path), shown.name); return; }
+  const a = el("a"), held = URL.createObjectURL(new Blob([shown.text], { type: "application/octet-stream" }));
+  a.href = held; a.download = shown.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(held), 60000);
+};
+{
+  const grip = $("pvGrip");
+  if (+store.get("width:p")) document.documentElement.style.setProperty("--pw", store.get("width:p") + "px");
+  grip.onpointerdown = e => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); $("preview").classList.add("drag");
+    let w = 0;
+    grip.onpointermove = ev => { w = Math.max(280, Math.min(innerWidth - ev.clientX, innerWidth * 0.75)); document.documentElement.style.setProperty("--pw", w + "px"); };
+    grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; $("preview").classList.remove("drag"); if (w) store.set("width:p", w); };
+  };
+}
+// a code block that is a page gets its own Preview button
+function previewButton(pre, language, code) {
+  const lang = (language || "").toLowerCase(), start = code.trimStart().slice(0, 200).toLowerCase();
+  const kind = lang === "html" || start.startsWith("<!doctype html") || start.startsWith("<html") ? "page.html" : lang === "svg" || start.startsWith("<svg") ? "picture.svg" : "";
+  if (!kind) return;
+  const b = el("button", "pvOpen", "Preview");
+  b.onclick = () => openPreview(kind, code);
+  pre.append(b);
+}
 addEventListener("resize", shade);
 // "#size" at the end of the address shows what the phone reports, for finding layout trouble
 if (location.hash === "#size") {

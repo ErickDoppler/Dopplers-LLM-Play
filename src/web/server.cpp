@@ -168,11 +168,23 @@ Json setupJson() {
     bool ready = true;
     for (auto& p : catalog()) {
         const bool inst = packInstalled(p);
-        // the required model counts as present when any other model file is there
-        if (p.required && !inst && !(p.id == "model" && !e.chosenModel().empty())) ready = false;
+        bool usable = inst;                  // a model is not ready without what it needs
+        for (auto& n : p.needs) for (auto& q : catalog()) if (q.id == n && !packInstalled(q)) usable = false;
+        // The required model counts as present when any other model file is there,
+        // and llama.cpp is not needed when the model runs on STRATA's engine.
+        const bool needed = p.required && !(p.id == "model" && !e.chosenModel().empty()) &&
+                            !(p.id == "engine" && Engine::isStrata(e.chosenModel()) && !Engine::strataExe().empty());
+        if (needed && !inst) ready = false;
         Json o = Json::object();
         o["id"] = p.id; o["label"] = p.label; o["note"] = p.note; o["size"] = sys::humanSize(p.bytes());
-        o["installed"] = inst; o["required"] = p.required;
+        unsigned long long left = inst ? 0 : p.bytes();       // still to download
+        if (!inst && !p.zip)
+            for (auto& f : p.files) if (sys::fileSize(sys::join(sys::modelDir(), f.name)) == f.size) left -= f.size;
+        o["bytes"] = (double)left;
+        Json needs = Json::array();
+        for (auto& n : p.needs) needs.push(n);
+        o["needs"] = needs;
+        o["installed"] = usable; o["required"] = needed;
         packs.push(o);
     }
     setup["packs"] = packs; setup["ready"] = ready;

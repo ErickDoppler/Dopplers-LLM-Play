@@ -73,7 +73,12 @@ std::vector<std::string> Engine::models() {
     sys::listFiles(sys::modelDir(), all, 4);
     for (auto& f : all) {
         std::string l = sys::lower(f), n = sys::lower(sys::fileName(f));
+        if (isStrata(f)) {                                            // a pack, not its draft or picture file
+            if (n.find("-mtp") == std::string::npos && n.find("-vision") == std::string::npos) out.push_back(f);
+            continue;
+        }
         if (l.size() < 5 || l.compare(l.size() - 5, 5, ".gguf") != 0) continue;
+        if (n.find("-ple-") != std::string::npos) continue;            // the lookup table of a pack
         if (n.rfind("mmproj", 0) == 0 || n.rfind("imatrix", 0) == 0 || n.rfind("dspark", 0) == 0) continue;
         if (l.rfind("sd/", 0) == 0 || l.rfind("loras/", 0) == 0) continue;   // image models and adapters
         size_t k = n.find("-of-");                                   // split models: list the first part only
@@ -93,6 +98,7 @@ std::string Engine::chosenModel() {
     const std::string set = Settings::get().str("model");
     if (!set.empty() && sys::exists(modelPath(set)) && !sys::isDir(modelPath(set))) return set;
     auto m = models();
+    if (!strataExe().empty()) for (auto& f : m) if (isStrata(f)) return f;
     for (auto& f : m) if (sys::lower(f) == sys::lower(kDefaultModel)) return f;
     return m.empty() ? "" : m[0];
 }
@@ -113,6 +119,10 @@ std::string Engine::visionFor(const std::string& model) {
     std::string set;
     if (testing_ && model == testModel_) set = testVision_;
     else if (model == chosenModel()) set = Settings::get().str("mmproj");
+    if (isStrata(model)) {                                  // the pack's own picture reader
+        const std::string v = strataVision(model);
+        return v.empty() ? std::string() : v;
+    }
     if (!set.empty() && sys::exists(modelPath(set))) return set;
     const std::string name = sys::lower(sys::fileName(model));
     const std::string prefix = model.substr(0, model.size() - sys::fileName(model).size());   // folder as written, with the slash
@@ -294,6 +304,15 @@ bool Engine::launch(const std::string& model, const Plan& p, std::string& err) {
 void Engine::loader(std::string model) {
     const double t0 = sys::now();
     std::string want = sys::lower(Settings::get().str("backend")), err;
+    if (isStrata(model)) {
+        const bool ready = launchStrata(model, err);
+        if (!ready) sys::log("strata failed: " + err);
+        std::lock_guard<std::mutex> g(m_);
+        info_.phase = ready ? "ready" : (abort_ ? "stopped" : "failed");
+        info_.error = ready || abort_ ? "" : err;
+        info_.loadSeconds = sys::now() - t0;
+        return;
+    }
     std::vector<Device> dev = devices(true);
     std::vector<std::string> order;
     if (want == "cuda" || want == "vulkan" || want == "cpu") order = {want};
@@ -354,14 +373,15 @@ void Engine::runTest(const std::string& model, const std::string& vision) {
     };
     const std::string path = modelPath(model);
     if (!sys::exists(path) || sys::isDir(path)) return finish(false, "There is no such file.");
-    const GgufInfo g = readGguf(path);
+    GgufInfo g = readGguf(path);
+    if (isStrata(model)) { g = GgufInfo(); g.ok = true; g.arch = "STRATA pack"; }
     if (!g.ok) return finish(false, "This is not a .gguf model file (the engine reads GGUF only).");
     if (g.arch == "clip" || g.arch == "mmproj") return finish(false, "This is a vision file, not a language model. Put it in the Vision file field.");
     if (!vision.empty() && !readGguf(modelPath(vision)).ok) return finish(false, "The vision file cannot be read as GGUF.");
     const unsigned long long bytes = sys::fileSize(path);
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     const std::string about = (g.name.empty() ? sys::fileName(path) : g.name) + " (" + g.arch + ", " + sys::humanSize(bytes) + ")";
-    if (!installed()) return finish(false, about + ": the engine is not installed yet. Download it below first.");
+    if (!isStrata(model) && !installed()) return finish(false, about + ": the engine is not installed yet. Download it below first.");
     stage("loading " + about);
     halt();
     startModel(model);
@@ -401,7 +421,7 @@ void Engine::startModel(const std::string& model) {
         std::lock_guard<std::mutex> g(m_);
         if (info_.phase == "starting" || info_.phase == "ready") return;
         info_ = EngineInfo();
-        if (!sys::exists(serverExe())) { info_.phase = "failed"; info_.error = "the engine is not installed yet: open Settings and download it"; return; }
+        if (!isStrata(model) && !sys::exists(serverExe())) { info_.phase = "failed"; info_.error = "the engine is not installed yet: open Settings and download it"; return; }
         if (model.empty()) { info_.phase = "failed"; info_.error = "there is no model yet: open Settings and download one"; return; }
         info_.phase = "starting"; info_.model = model;
     }
@@ -428,12 +448,17 @@ void Engine::halt() {
     abort_ = true;
     if (th_.joinable()) th_.join();
     killProcess();
+    strataOn_ = false;
+    strata_.stop();
     std::lock_guard<std::mutex> g(m_);
     info_ = EngineInfo();
 }
 
 EngineInfo Engine::info() {
     std::lock_guard<std::mutex> g(m_);
+    if (info_.phase == "ready" && strataOn_ && !strata_.alive()) {
+        info_.phase = "failed"; info_.error = "the STRATA engine stopped unexpectedly (see DATA\\logs\\strata.log)"; strataOn_ = false;
+    }
     if (info_.phase == "ready" && process_ && WaitForSingleObject(process_, 0) == WAIT_OBJECT_0) {
         std::string why = logProblem();
         info_.phase = "failed"; info_.error = "the engine stopped unexpectedly" + (why.empty() ? std::string() : ": " + why);
@@ -488,6 +513,7 @@ bool Engine::prepare(const std::string& model, bool priority, const std::atomic<
 
 Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                    const std::function<void(const Delta&)>& onDelta) {
+    if (strataOn_) return chatStrata(messages, tools, reasoning, maxTokens, cancel, onDelta);
     Reply r;
     int port; std::string key;
     { std::lock_guard<std::mutex> g(m_); port = port_; key = key_; }
@@ -620,7 +646,7 @@ Reply Engine::chat(const std::string& model, bool priority, const Json& messages
     else {
         const EngineInfo i = info();
         DWORD pid = 0;
-        { std::lock_guard<std::mutex> g(m_); if (process_) pid = GetProcessId(process_); }
+        { std::lock_guard<std::mutex> g(m_); pid = strataOn_ ? strata_.pid() : process_ ? GetProcessId(process_) : 0; }
         GpuWatch watch;
         if (pid && i.backend != "cpu") watch.start(pid);
         r = chatNow(messages, tools, reasoning, maxTokens, cancel, onDelta);

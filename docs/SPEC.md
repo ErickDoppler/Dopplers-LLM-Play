@@ -134,3 +134,9 @@ Dopplers-LLM-Play\
 ## Release 0.5.5 (2026-11-30)
 * Fixed: on phones the dimming layer lay over the side panels (since 0.5.4), so nothing in them could be tapped.
 * "+ New chat" always makes a new chat; the menu dots are visible on touch screens.
+
+## Release 0.6.0 (2026-12-08)
+* Second runner: STRATA's engine for Qwen4-35B-A3B `.strata` packs, chosen by the model file (see QWEN4-STRATA.md).
+  llama.cpp stays for every `.gguf`.
+* The engine, shared files and the three pack sizes are in Settings > Models > Downloads; a pack brings what it needs.
+* Not done: monitor page, context ring in the new form, OpenAI/Anthropic-compatible API, other STRATA model families.

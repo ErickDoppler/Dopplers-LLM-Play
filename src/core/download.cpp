@@ -95,6 +95,44 @@ std::vector<Pack> catalog() {
             "6b0dba38f61bee699689542ec2a9a82750f04341", "Inkling-2-Mini-Unbound-v3.1-Q4_K_M.gguf", 17782517280ull,
             "8234fa1ac69423f6370e4d32684b103b56286bb9ade33cdfd73fea1475ff99df",
             "mmproj-Inkling-2-Mini-Q8_0.gguf", 345910944ull, "233287272ec5ac39b4168677aba54a4c024f202410f5629fac1830e1059f8abb");
+    // Qwen4-35B-A3B runs on STRATA's engine, which needs an NVIDIA driver with CUDA 13 (580.65 or newer).
+    if (cuda >= 1300) {
+        Pack e; e.id = "strata"; e.label = "STRATA engine for Qwen4"; e.zip = true;
+        e.note = "github.com/Niko1221/Strata (MIT), release v0.2.28. Runs Qwen4 on NVIDIA graphics cards.";
+        e.files = {{"https://github.com/Niko1221/Strata/releases/download/v0.2.28/strata-q4-lite-0.1.76-windows-x86_64-cuda-cuda13.tar.gz",
+                    "strata-engine.tar.gz", 694722327ull, "df4486570b63dc66cbb3a29b83451cfe9e466b2e4e48a00359db33dafcdaa59a", "strata\\engine"}};
+        e.proof = {"strata\\engine\\strata-q4-lite.exe", "strata\\engine\\strata-vision.exe", "strata\\engine\\cublas64_13.dll"};
+        v.push_back(e);
+
+        const std::string q = "https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Strata/resolve/25335dffae6c2ea3f8bb849a7db307eb6be3a6ee/";
+        auto file = [&](const char* name, unsigned long long size, const char* sha) {
+            std::string local = std::string("Qwen4\\") + name;
+            for (auto& c : local) if (c == '/') c = '\\';
+            return PackFile{q + name, local, size, sha};
+        };
+        Pack s; s.id = "qwen4"; s.label = "Qwen4 shared files";
+        s.note = "Lookup table, draft file, picture reader and tokenizer: needed once, for any Qwen4 size below.";
+        s.files = {file("tokenizer/tokenizer.json", 13305274ull, "acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e"),
+                   file("Qwen4-35B-A3B-PLE-Q8_0.gguf", 21760423792ull, "d40e5a44c5859d1a9c215c219feb1108d212898f8f3b74565703e3147d7bbf56"),
+                   file("Qwen4-35B-A3B-MTP.strata", 375226368ull, "a88c15d27b271bb379ff03755c49bea761d5c17ec55ddb0b3ef36e1a3eebcbc2"),
+                   file("Qwen4-35B-A3B-Vision.strata", 893190144ull, "950cf1924f70cc7022d77a8608e2530441c877c4668095571392ded39f2005b0")};
+        v.push_back(s);
+
+        auto size = [&](const char* id, const char* label, const char* what, const char* name, unsigned long long bytes, const char* sha) {
+            Pack p; p.id = id; p.label = label;
+            p.note = std::string(what) + " Uncensored: a third-party build by SC117 with the model's refusals removed. It also follows "
+                     "harmful requests. Not made or checked by Qwen or by this app. Needs about 64 GB of memory.";
+            p.files = {file(name, bytes, sha)};
+            p.needs = {"strata", "qwen4"};
+            v.push_back(p);
+        };
+        size("qwen4-compact", "Qwen4-35B-A3B Compact (fastest)", "The smallest and least accurate; most of it fits on a 12 GB card.",
+             "Qwen4-35B-A3B-Compact-abliterated.strata", 11489329152ull, "38360e9a979b538e88f13b9225b635a2db817d5f8a2db7a6fbdb3d6922cb4e3b");
+        size("qwen4-balanced", "Qwen4-35B-A3B Balanced", "Nearly as accurate as the full model, about a third of Compact's speed on 12 GB.",
+             "Qwen4-35B-A3B-Balanced-abliterated.strata", 22636199936ull, "36d6f96974e0ac008a70b156fec4af4107b58d5467d872cc75039152c13fef01");
+        size("qwen4-ultra", "Qwen4-35B-A3B Ultra (most accurate)", "The largest, for cards with much video memory.",
+             "Qwen4-35B-A3B-Ultra-abliterated.strata", 28078309376ull, "884b493fd949ef5dd7c0a5011e2fc4178e144af1c70ee6541f7716ad2be95cb0");
+    }
     const std::string sd = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1158-b3319c0/";
     {
         Pack p; p.id = "sd";p.label = "Image engine (CPU and Vulkan)"; p.zip = true;
@@ -165,8 +203,12 @@ bool Downloader::start(const std::vector<std::string>& ids, std::string& err) {
     if (running_) { err = "a download is already running"; return false; }
     std::vector<Pack> todo;
     unsigned long long need = 0;
-    for (auto& p : catalog())
-        for (auto& id : ids)
+    const std::vector<Pack> all = catalog();
+    std::vector<std::string> wanted = ids;
+    for (auto& p : all)                      // what the chosen ones cannot work without
+        for (auto& id : ids) if (p.id == id) wanted.insert(wanted.end(), p.needs.begin(), p.needs.end());
+    for (auto& p : all)                      // in the list's order: engine and shared files before a model
+        for (auto& id : wanted)
             if (p.id == id && !packInstalled(p)) { todo.push_back(p); need += p.bytes() * (p.zip ? 3 : 1); break; }
     if (todo.empty()) { err = "nothing to download: the selected parts are already there"; return false; }
     sys::makeDirs(sys::modelDir()); sys::makeDirs(sys::dataDir());
