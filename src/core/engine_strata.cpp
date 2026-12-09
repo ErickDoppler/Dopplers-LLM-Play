@@ -5,7 +5,10 @@
 #include "core/settings.h"
 #include "util/sys.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 namespace {
 bool endsWith(const std::string& s, const char* e) {
@@ -171,7 +174,7 @@ bool Engine::launch(const std::string& model, std::string& err) {
 Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                       const std::function<void(const Delta&)>& onDelta) {
     Reply r;
-    std::lock_guard<std::mutex> one(turn_);
+    std::unique_lock<std::mutex> one(turn_);
     if (cancel) { r.cancelled = true; return r; }
     const bool qwen = family_ == Family::Qwen4;
     const std::string effort = qwen ? qwen4::effortFor(reasoning) : inkling::effortFor(reasoning);
@@ -202,15 +205,32 @@ Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string
     inkling::Reader inkReader(tok_);
     int generated = 0;
     const double started = sys::now();
-    const strata::Stats st = strata_.generate(p.ids, images, most, s, cancel,
+    // Thinking that never ends (a line of nonsense, say) is cut off: the answer is then made again without thinking.
+    const int thinkLimit = effort == "off" ? 0 : effort == "low" ? 3000 : effort == "high" ? 8000 : 16000;
+    int thoughtTokens = 0;
+    bool answering = false, thoughtTooLong = false;
+    std::atomic<bool> halt{false}, over{false};
+    std::thread mirror([&] { while (!over) { if (cancel) halt = true; std::this_thread::sleep_for(std::chrono::milliseconds(40)); } });
+    const strata::Stats st = strata_.generate(p.ids, images, most, s, halt,
         [&](int id) {
             generated++;
             Delta d;
             if (qwen) qwenReader.add(id, d.text, d.reasoning, d.tool); else inkReader.add(id, d.text, d.reasoning, d.tool);
+            if (!d.text.empty() || d.tool) answering = true;
+            if (!d.reasoning.empty()) thoughtTokens++;
+            if (thinkLimit && !answering && thoughtTokens > thinkLimit && !cancel) { thoughtTooLong = true; halt = true; }
             if (!d.text.empty() || !d.reasoning.empty() || d.tool) onDelta(d);
         },
         [&](int done, int total) { Delta d; d.promptDone = done; d.promptTotal = total; onDelta(d); });
+    over = true; mirror.join();
     for (auto& f : images) sys::removeFile(f);
+    if (thoughtTooLong && !cancel) {
+        sys::log("thinking went past " + std::to_string(thinkLimit) + " tokens, answering again without it");
+        one.unlock();
+        Reply again = chatNow(messages, tools, "none", maxTokens, cancel, onDelta);
+        again.tokens += generated;
+        return again;
+    }
     {
         Delta d;
         if (qwen) qwenReader.finish(d.text, d.reasoning); else inkReader.finish(d.text, d.reasoning);
