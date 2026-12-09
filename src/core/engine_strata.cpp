@@ -81,6 +81,14 @@ bool Engine::loadTokenizer(const std::string& model, std::string& err) {
     return true;
 }
 
+// The lookup table of a Qwen4 model is read row by row: from memory when Windows has the file cached, else from the
+// drive, which makes the first answers slow. So it is read through once, also before the model loads.
+void Engine::warmCache(const std::string& model) {
+    if (model.empty() || !plentyOfRam() || family(model) != Family::Qwen4) return;
+    const std::string path = modelPath(model);
+    if (sys::exists(path)) warm(beside(path, "-ple-", ".gguf", "q8"));
+}
+
 bool Engine::launch(const std::string& model, std::string& err) {
     const Family f = family(model);
     const std::string exe = engineExe(f), path = modelPath(model);
@@ -112,6 +120,10 @@ bool Engine::launch(const std::string& model, std::string& err) {
         args.insert(args.end(), {"--chunk", std::to_string(std::max(64, std::min(4096, chunk)))});
         if (!mtp.empty() && st.str("strata_mtp") != "off") args.insert(args.end(), {"--mtp", mtp, "--spec", std::to_string(std::min(8, spec))});
         if (!vision.empty()) args.insert(args.end(), {"--vision", modelPath(vision)});
+        // Locking the 20 GB lookup table in memory takes most of a load. With plenty of memory it is left to the file
+        // cache instead: it stays there while the model is away for a picture, and loading again takes seconds
+        const bool cached = plentyOfRam();
+        if (cached) args.insert(args.end(), {"--ple-io", "mmap"});
         // the engine learns which experts get used; keep that with the app, not in the user's profile folder
         const std::string usage = sys::join(sys::dataDir(), "strata\\usage");
         sys::makeDirs(usage);
@@ -138,6 +150,7 @@ bool Engine::launch(const std::string& model, std::string& err) {
         li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job_, JobObjectExtendedLimitInformation, &li, sizeof li);
     }
+    warmCache(model);
     if (f == Family::Qwen4) SetEnvironmentVariableW(L"STRATA_NV_Q4", fast ? L"1" : L"0");   // ignored where it does not fit
     const bool started = strata_.start(exe, args, sys::join(sys::dataDir(), "logs\\strata.log"), job_, abort_, err);
     SetEnvironmentVariableW(L"STRATA_NV_Q4", nullptr);

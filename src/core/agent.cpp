@@ -225,8 +225,8 @@ ToolResult command(AgentContext& c, const std::string& line, int timeout) {
     STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = wr; si.hStdError = wr; si.hStdInput = nul;
     PROCESS_INFORMATION pi = {};
     std::wstring full = L"\"" + cmd + L"\" /d /s /c \"" + sys::widen(line) + L"\"";
-    const BOOL started = CreateProcessW(cmd.c_str(), &full[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
-                                        (void*)env.data(), sys::widen(c.project).c_str(), &si, &pi);
+    const BOOL started = sys::startProcess(cmd.c_str(), &full[0], CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+                                           (void*)env.data(), sys::widen(c.project).c_str(), &si, &pi);
     CloseHandle(wr); CloseHandle(nul);
     if (!started) { CloseHandle(rd); return failed("Command", "cannot start the command (error " + std::to_string(GetLastError()) + ")"); }
     HANDLE job = CreateJobObjectW(nullptr, nullptr);          // everything the command starts ends with it

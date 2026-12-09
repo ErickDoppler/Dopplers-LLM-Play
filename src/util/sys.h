@@ -31,6 +31,11 @@ unsigned long long epoch();                  // seconds since 1970
 std::string humanSize(unsigned long long n);
 std::string randomHex(int bytes);
 std::string base64(const std::string& data);
+// CreateProcessW for a program that gets only the standard handles named in si (STARTF_USESTDHANDLES) and not every
+// handle that is open and inheritable at that moment, such as a file another thread is just writing: the program
+// would keep that open for as long as it runs.
+BOOL startProcess(const wchar_t* exe, wchar_t* commandLine, DWORD flags, void* environment, const wchar_t* directory,
+                  STARTUPINFOW* si, PROCESS_INFORMATION* pi);
 // Runs a program hidden, collects stdout and stderr. false if it cannot start or times out.
 bool runCapture(const std::string& exe, const std::string& args, const std::string& cwd, std::string& out,
                 unsigned long& exitCode, unsigned long timeoutMs = 120000);

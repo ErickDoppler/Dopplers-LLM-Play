@@ -160,7 +160,7 @@ void Chats::save(const std::string& owner, Chat& c, bool touch) {
     c.rev++;
     if (anonymous(owner)) return;
     if (!sys::writeFile(sys::join(userDir(owner), "chats\\" + c.doc.str("id") + ".json"), c.doc.dump(1)))
-        sys::log("cannot save chat " + c.doc.str("id"));
+        sys::log("cannot save chat " + c.doc.str("id") + " (error " + std::to_string(GetLastError()) + ")");
 }
 
 void Chats::saveGroups(const std::string& owner) {

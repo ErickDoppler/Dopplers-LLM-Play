@@ -17,7 +17,7 @@ bool endsWith(const std::string& s, const char* e) {
 }  // namespace
 
 Engine& Engine::get() { static Engine e; return e; }
-Engine::~Engine() { stop(); if (testThread_.joinable()) testThread_.join(); }
+Engine::~Engine() { warmStop_ = true; stop(); if (testThread_.joinable()) testThread_.join(); if (warm_.joinable()) warm_.join(); }
 
 std::vector<std::string> Engine::models() {
     std::vector<std::string> all, out;
@@ -203,7 +203,30 @@ void Engine::startModel(const std::string& model) {
 
 void Engine::stop() {
     if (testing_) testCancel_ = true;
+    { std::lock_guard<std::mutex> g(lendMutex_); reload_.clear(); }   // asked to stop: not to be loaded again
     halt();
+}
+
+bool Engine::plentyOfRam() {
+    MEMORYSTATUSEX ms = {sizeof ms};
+    return GlobalMemoryStatusEx(&ms) && ms.ullTotalPhys >= 60ull << 30;   // a 64 GB PC reports a little less
+}
+
+// Reads the file once, from the first byte to the last, so that Windows keeps it in memory. It goes on while the model
+// comes and goes: only a read that is already running is not started again.
+void Engine::warm(const std::string& file) {
+    if (file.empty() || warming_.exchange(true)) return;
+    if (warm_.joinable()) warm_.join();                       // the one that has finished
+    warm_ = std::thread([this, file] {
+        HANDLE f = CreateFileW(sys::widen(file).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) {
+            std::vector<char> buffer(8 << 20);
+            DWORD n = 0;
+            while (!warmStop_ && ReadFile(f, buffer.data(), (DWORD)buffer.size(), &n, nullptr) && n) {}
+            CloseHandle(f);
+        }
+        warming_ = false;
+    });
 }
 
 void Engine::halt() {
@@ -268,7 +291,14 @@ bool Engine::prepare(const std::string& model, bool priority, const std::atomic<
     return ok;
 }
 
-Engine::Loan::~Loan() { if (engine) engine->lent_ = false; }
+Engine::Loan::~Loan() { if (engine) engine->giveBack(); }
+
+void Engine::giveBack() {
+    std::string model;
+    { std::lock_guard<std::mutex> g(lendMutex_); model.swap(reload_); }
+    if (!model.empty() && !closing_) startModel(model);      // in the background: the next answer need not wait for it
+    lent_ = false;
+}
 
 bool Engine::lend(Loan& loan, const std::atomic<bool>& cancel) {
     for (;;) {
@@ -280,7 +310,12 @@ bool Engine::lend(Loan& loan, const std::atomic<bool>& cancel) {
         Sleep(200);
     }
     loan.engine = this;
+    const EngineInfo before = info();
     halt();
+    if (plentyOfRam() && (before.phase == "ready" || before.phase == "starting")) {
+        std::lock_guard<std::mutex> g(lendMutex_);
+        reload_ = before.model;
+    }
     return true;
 }
 

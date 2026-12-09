@@ -160,3 +160,19 @@ Replaces the first decisions above about llama.cpp, backends and "any .gguf".
   that the app is "already running". Now the closing copy puts up a named mark and the new one waits for it.
 * A closing copy that has not finished after 40 s ends itself (its engines end with it). The model is unloaded early,
   and `DATA\logs\app.log` gets one `exit:` line per step.
+
+## The model while Bakery or the image generator works (2026-12-09)
+* Tried and rejected: leaving the loaded model on the card (Windows does not move its graphics memory away: a Bakery
+  picture took 438 s instead of 46 s), and NVIDIA's checkpoint calls that copy a process's graphics memory to RAM
+  (`cuCheckpointProcess*`: the driver answers "not supported" on Windows). STRATA has no command for it either, so the
+  model leaves the card completely for the time of the job, as before.
+* With 64 GB of RAM or more (`Engine::plentyOfRam`, total memory of at least 60 GiB) the cost of coming back is small:
+  the Qwen4 lookup table (20 GB) is not locked into memory (`--ple-io mmap`) but left to the file cache, and a
+  background read keeps the file cached (also before the first load). Loading takes about 9 s instead of 50 s, unloading
+  4 s instead of 12 s, decoding speed is the same.
+* When the job ends, a model that was loaded is loaded again at once (`Engine::giveBack`), so the next message need not
+  wait. A job that asks for the card while it loads ends that load at once. Unload during a job stays unloaded.
+* Measured on the 12 GB RTX 3080 Ti with Qwen4 Balanced: a Bakery picture 32 s beside nothing, reload 9 s, prompt of
+  2.7 K tokens 2.4 s once the file is cached; with the file cold, that prompt takes about 50 s from a hard drive.
+* Programs the app starts get only their three standard handles (`sys::startProcess`): before, a file written at that
+  moment could be inherited by the engine and block saving that chat until the engine ended (error 32).

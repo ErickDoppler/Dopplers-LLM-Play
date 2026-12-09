@@ -44,8 +44,7 @@ bool Process::start(const std::string& exe, const std::vector<std::string>& args
     STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdInput = childIn; si.hStdOutput = childOut; si.hStdError = logFile != INVALID_HANDLE_VALUE ? logFile : childOut;
     PROCESS_INFORMATION pi = {};
-    const BOOL ok = CreateProcessW(sys::widen(exe).c_str(), &w[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
-                                   nullptr, dir.c_str(), &si, &pi);
+    const BOOL ok = sys::startProcess(sys::widen(exe).c_str(), &w[0], CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, dir.c_str(), &si, &pi);
     const DWORD le = GetLastError();
     CloseHandle(childIn); CloseHandle(childOut);
     if (logFile != INVALID_HANDLE_VALUE) CloseHandle(logFile);
@@ -59,7 +58,8 @@ bool Process::start(const std::string& exe, const std::vector<std::string>& args
     reader_ = std::thread([this] { read(); });
     std::string l;
     for (;;) {
-        if (abort) { err = "stopped"; stop(); return false; }
+        // a loading engine does not read its input: ending it at once spares the wait for an answer to QUIT
+        if (abort) { err = "stopped"; TerminateProcess(process_, 0); stop(); return false; }
         if (!line(l, 200)) {
             std::unique_lock<std::mutex> g(m_);
             if (!eof_) continue;

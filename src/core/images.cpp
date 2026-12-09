@@ -89,8 +89,7 @@ bool runWatched(const std::string& exe, const std::string& args, const std::stri
     STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = wr; si.hStdError = wr;
     PROCESS_INFORMATION pi = {};
     std::wstring cl = sys::widen(quote(exe) + " " + args);
-    const BOOL ok = CreateProcessW(sys::widen(exe).c_str(), &cl[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
-                                   sys::widen(cwd).c_str(), &si, &pi);
+    const BOOL ok = sys::startProcess(sys::widen(exe).c_str(), &cl[0], CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, sys::widen(cwd).c_str(), &si, &pi);
     CloseHandle(wr);
     if (!ok) { CloseHandle(rd); return false; }
     HANDLE job = CreateJobObjectW(nullptr, nullptr);

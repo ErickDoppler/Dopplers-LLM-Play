@@ -105,6 +105,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         Chats::get().shutdown();
         return 1;
     }
+    Engine::get().warmCache(Engine::get().chosenModel());
     int rc = 0;
     if (serve) {                    // no window: write the address for scripts and wait until the process is ended
         const std::string url = WebServer::get().url() + "\n";
@@ -139,6 +140,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     beginClosing();
     exitStep("stopping the web server");
     WebServer::get().stop();
+    Engine::get().closing();
     exitStep("stopping the answers");
     Chats::get().shutdown();
     exitStep("unloading the model");              // early: it holds most of the memory

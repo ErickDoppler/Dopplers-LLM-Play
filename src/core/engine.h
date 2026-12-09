@@ -51,6 +51,9 @@ public:
     static std::string engineExe(Family f);            // "" when it is not installed
     void start();                                      // returns at once; loading goes on in the background
     void stop();                                       // also ends a model test
+    void closing() { closing_ = true; warmStop_ = true; }   // the app is exiting: nothing gets loaded or read again
+    void warmCache(const std::string& model);         // with plentyOfRam(): reads the files that stay cached into memory
+    static bool plentyOfRam();                         // 64 GB or more: the model's files stay cached in memory
     static std::string modelPath(const std::string& model);   // names are relative to MODEL, full paths are kept
     // loads a model, asks it one short question and reports; the chosen model stays chosen
     bool startTest(const std::string& model, const std::string& vision, std::string& err);
@@ -59,7 +62,8 @@ public:
     // answers that need another one wait. priority (the owner and users) goes before visitors.
     bool prepare(const std::string& model, bool priority, const std::atomic<bool>& cancel, EngineInfo& loaded, std::string& err);
     EngineInfo info();
-    // gives the memory of the language model to someone else for a while: unloads it, answers wait
+    // gives the graphics memory of the language model to someone else for a while: unloads it, answers wait. With
+    // plentyOfRam() a model that was loaded is loaded again as soon as the loan ends
     struct Loan { Engine* engine = nullptr; ~Loan(); };
     bool lend(Loan& loan, const std::atomic<bool>& cancel);
     // maxTokens: limit of the answer, 0 = none
@@ -83,6 +87,13 @@ private:
     std::atomic<bool> lent_{false};
     std::atomic<int> answering_{0};
     void halt();
+    void giveBack();                                   // a loan ends
+    std::string reload_;                               // what to load again then (lendMutex_)
+    std::atomic<bool> closing_{false};
+    void warm(const std::string& file);                // reads a file in the background, into the file cache
+    std::atomic<bool> warming_{false};
+    std::thread warm_;
+    std::atomic<bool> warmStop_{false};
     void runTest(const std::string& model, const std::string& vision);
     std::thread testThread_;
     std::mutex testStart_;

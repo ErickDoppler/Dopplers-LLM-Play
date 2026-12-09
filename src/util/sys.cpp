@@ -1,4 +1,5 @@
 #include "util/sys.h"
+#include <algorithm>
 #include <bcrypt.h>
 #include <shellapi.h>
 #include <cstdio>
@@ -157,6 +158,30 @@ std::string base64(const std::string& d) {
     }
     return o;
 }
+BOOL startProcess(const wchar_t* exe, wchar_t* commandLine, DWORD flags, void* environment, const wchar_t* directory,
+                  STARTUPINFOW* si, PROCESS_INFORMATION* pi) {
+    std::vector<HANDLE> keep;
+    for (HANDLE h : {si->hStdInput, si->hStdOutput, si->hStdError})
+        if (h && h != INVALID_HANDLE_VALUE && std::find(keep.begin(), keep.end(), h) == keep.end()) keep.push_back(h);
+    if (!(si->dwFlags & STARTF_USESTDHANDLES) || keep.empty())
+        return CreateProcessW(exe, commandLine, nullptr, nullptr, FALSE, flags, environment, directory, si, pi);
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<char> storage(size);
+    LPPROC_THREAD_ATTRIBUTE_LIST list = (LPPROC_THREAD_ATTRIBUTE_LIST)storage.data();
+    if (!InitializeProcThreadAttributeList(list, 1, 0, &size)) return FALSE;
+    BOOL ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, keep.data(), keep.size() * sizeof(HANDLE), nullptr, nullptr);
+    if (ok) {
+        STARTUPINFOEXW ex = {};
+        ex.StartupInfo = *si;
+        ex.StartupInfo.cb = sizeof ex;
+        ex.lpAttributeList = list;
+        ok = CreateProcessW(exe, commandLine, nullptr, nullptr, TRUE, flags | EXTENDED_STARTUPINFO_PRESENT, environment, directory, &ex.StartupInfo, pi);
+    }
+    DeleteProcThreadAttributeList(list);
+    return ok;
+}
+
 bool runCapture(const std::string& exe, const std::string& args, const std::string& cwd, std::string& out,
                 unsigned long& exitCode, unsigned long timeoutMs) {
     SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
@@ -166,8 +191,7 @@ bool runCapture(const std::string& exe, const std::string& args, const std::stri
     STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = wr; si.hStdError = wr;
     PROCESS_INFORMATION pi = {};
     std::wstring cl = widen("\"" + exe + "\" " + args), wcwd = widen(cwd);
-    BOOL ok = CreateProcessW(widen(exe).c_str(), &cl[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
-                             cwd.empty() ? nullptr : wcwd.c_str(), &si, &pi);
+    BOOL ok = startProcess(widen(exe).c_str(), &cl[0], CREATE_NO_WINDOW, nullptr, cwd.empty() ? nullptr : wcwd.c_str(), &si, &pi);
     CloseHandle(wr);
     if (!ok) { CloseHandle(rd); return false; }
     std::thread reader([&] { char buf[4096]; DWORD n; while (ReadFile(rd, buf, sizeof buf, &n, nullptr) && n) out.append(buf, n); });
