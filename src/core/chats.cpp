@@ -360,7 +360,7 @@ bool Chats::move(const std::string& owner, const std::string& id, const std::str
     return true;
 }
 
-std::string Chats::fork(const std::string& owner, const std::string& id, int upto, std::string& err) {
+std::string Chats::fork(const std::string& owner, const std::string& id, int upto, std::string& err, const std::vector<int>& picks) {
     std::lock_guard<std::mutex> g(m_);
     Chat* c = find(owner, id);
     if (!c) { err = "this chat no longer exists"; return ""; }
@@ -371,7 +371,13 @@ std::string Chats::fork(const std::string& owner, const std::string& id, int upt
     doc["title"] = cleanName(c->doc.str("title"), 70) + " (fork)";
     Json msgs = Json::array();
     const auto& all = c->doc.get("messages").a;
-    for (size_t i = 0; i < all.size() && (upto < 0 || (int)i <= upto); i++) msgs.push(all[i]);
+    if (!picks.empty()) {
+        std::set<int> want(picks.begin(), picks.end());   // in the order of the chat, once each
+        for (size_t i = 0; i < all.size(); i++) if (want.count((int)i)) msgs.push(all[i]);
+        if (msgs.a.empty()) { err = "nothing selected"; return ""; }
+        doc.erase("summary"); doc.erase("summaryUpto");   // the summary belongs to the whole chat
+    } else
+        for (size_t i = 0; i < all.size() && (upto < 0 || (int)i <= upto); i++) msgs.push(all[i]);
     doc["messages"] = msgs;
     doc.erase("made");                                    // a fork shows what its own messages made
     if ((int)msgs.a.size() < doc.integer("summaryUpto", 0)) { doc.erase("summary"); doc.erase("summaryUpto"); }

@@ -48,7 +48,8 @@ public:
     bool rename(const std::string& owner, const std::string& id, const std::string& title, std::string& err);
     bool move(const std::string& owner, const std::string& id, const std::string& group, std::string& err);
     // copy of a chat, up to and including message `upto` (-1: all of it)
-    std::string fork(const std::string& owner, const std::string& id, int upto, std::string& err);
+    // picks: only these messages (by number) go into the new chat; empty = everything up to "upto"
+    std::string fork(const std::string& owner, const std::string& id, int upto, std::string& err, const std::vector<int>& picks = {});
     bool erase(const std::string& owner, const std::string& id, std::string& err);
     // action: create, rename (to), delete (its chats stay, without a group)
     bool group(const std::string& owner, const std::string& action, const std::string& name, const std::string& to, std::string& err);

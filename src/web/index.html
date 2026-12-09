@@ -54,6 +54,14 @@ header{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1p
 .msg.user{display:flex;flex-direction:column;align-items:flex-end}
 .msg.user .body{background:var(--panel2);border-radius:14px;padding:8px 14px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.assistant .body{overflow-wrap:anywhere}
+.msg{position:relative}
+.msg .pick{display:none}
+#msgs.selecting .msg{padding-left:32px;border-radius:10px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#msgs.selecting .msg .pick{display:block;position:absolute;left:6px;top:8px;width:18px;height:18px;margin:0}
+#msgs.selecting .msg.sel{background:color-mix(in srgb,var(--accent,#4c8dff) 16%,transparent)}
+#selbar{display:flex;gap:8px;align-items:center;max-width:860px;margin:0 auto 8px}
+#selbar[hidden]{display:none}
+#selbar span{color:var(--dim);font-size:12px;flex:1}
 .body p{margin:.4em 0;white-space:pre-wrap}
 .body pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;position:relative}
 .body code{font-family:Consolas,monospace;font-size:13.5px}
@@ -225,7 +233,7 @@ pre button.pvOpen{right:68px}
    <button id="tRight" title="Tasks and artifacts">&#9783;</button>
   </header>
   <div id="scroll"><div id="msgs"></div></div>
-  <div id="composer"><div id="box">
+  <div id="composer"><div id="selbar" hidden><button class="primary" id="selCopy">Copy</button><button id="selFork">Fork to new chat</button><span id="selCount"></span></div><div id="box">
    <div class="att" id="pending"></div>
    <div id="row">
     <button id="attach" title="Attach pictures or text files">+</button>
@@ -716,7 +724,71 @@ function partNode(p, message, part) {
   if (p.ok && (p.name === "web_search" || (p.name === "request_tool" && p.title.startsWith("Search")))) d.open = true;
   return d;
 }
+// ---------- choosing messages: hold one for half a second, tick the ones wanted, then Copy or Fork ----------
+const sel = new Set();
+let selecting = false, selHold = 0, selSwallow = false;
 function messageNode(m, index) {
+  const d = messageNode0(m, index), c = el("input", "pick");
+  c.type = "checkbox"; c.checked = sel.has(index); d.dataset.index = index; d.classList.toggle("sel", c.checked);
+  c.onchange = () => selToggle(index, c.checked);
+  d.prepend(c);
+  return d;
+}
+function selSync() {
+  for (const n of $("msgs").children) {
+    if (n.dataset.index === undefined) continue;
+    const on = sel.has(+n.dataset.index);
+    n.classList.toggle("sel", on); n.firstChild.checked = on;
+  }
+  $("selCount").textContent = sel.size ? sel.size + " selected" : "Tick the messages you want";
+  $("selCopy").disabled = $("selFork").disabled = !sel.size;
+}
+function selToggle(index, on) { on ? sel.add(index) : sel.delete(index); selSync(); }
+function selEnter(index) {
+  selecting = true; $("msgs").classList.add("selecting"); $("selbar").hidden = false;
+  $("selFork").hidden = !(me && me.kind !== "guest");
+  if (index !== undefined) sel.add(index);
+  getSelection().removeAllRanges(); selSync();
+}
+function selExit() {
+  if (!selecting) return;
+  selecting = false; sel.clear(); $("msgs").classList.remove("selecting"); $("selbar").hidden = true; selSync();
+}
+function selText() {
+  const list = chat ? chat.messages : [];
+  return [...sel].sort((a, b) => a - b).filter(i => list[i]).map(i => (list[i].role === "user" ? "You:" : "AI:") + (list[i].text || "")).join("\n");
+}
+$("selCopy").onclick = () => { copy(selText(), $("selCopy")); selExit(); };
+$("selFork").onclick = () => { const picks = [...sel].sort((a, b) => a - b); selExit(); chatAction({ action: "fork", id: chatId, picks }); };
+{
+  const msgs = $("msgs"); let x0 = 0, y0 = 0;
+  const idxOf = t => { const m = t.closest && t.closest(".msg[data-index]"); return m ? +m.dataset.index : -1; };
+  msgs.addEventListener("pointerdown", e => {
+    if (selecting || e.button > 0 || idxOf(e.target) < 0 || e.target.closest("button,a,summary,input,video,audio,img")) return;
+    x0 = e.clientX; y0 = e.clientY;
+    const i = idxOf(e.target);
+    clearTimeout(selHold);
+    selHold = setTimeout(() => { selSwallow = true; selEnter(i); }, 500);
+  });
+  msgs.addEventListener("pointermove", e => { if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) clearTimeout(selHold); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) msgs.addEventListener(t, () => clearTimeout(selHold));
+  $("scroll").addEventListener("scroll", () => clearTimeout(selHold), { passive: true });
+  msgs.addEventListener("contextmenu", e => { if (selecting || selSwallow) e.preventDefault(); });
+  // while choosing, a click on a message ticks it; on empty space it ends the choosing
+  msgs.addEventListener("click", e => {
+    if (selSwallow) { selSwallow = false; e.preventDefault(); e.stopPropagation(); return; }
+    if (!selecting || (e.target.classList && e.target.classList.contains("pick"))) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = idxOf(e.target);
+    if (i < 0) selExit(); else selToggle(i, !sel.has(i));
+  }, true);
+  $("scroll").addEventListener("click", e => { if (selecting && (e.target === $("scroll") || e.target === msgs)) selExit(); });
+  document.addEventListener("pointerdown", e => {
+    if (selecting && !e.target.closest("#msgs,#selbar,#scroll")) selExit();     // anything else (menus, the list, the header)
+  }, true);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") selExit(); });
+}
+function messageNode0(m, index) {
   const d = el("div", "msg " + m.role), body = el("div", "body");
   if (m.role === "user") {
     if (m.files && m.files.length) d.append(attachments(m.files));
@@ -1372,7 +1444,7 @@ async function poll() {
   clearTimeout(timer); timer = setTimeout(poll, busy ? 400 : 1800);
 }
 function open(id) {
-  if (id !== chatId) { chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; picked.clear(); }
+  if (id !== chatId) { selExit(); chatId = id; rev = 0; chat = null; live = null; $("msgs").textContent = ""; picked.clear(); }
   if (me && me.kind !== "guest") store.set("chat:" + me.name, id);
   if (narrow()) panel("left", false);
   listKey = "";

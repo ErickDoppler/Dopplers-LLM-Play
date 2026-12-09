@@ -546,7 +546,12 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (action == "rename") good = chats.rename(owner, id, b.str("title"), err);
         else if (action == "move") good = chats.move(owner, id, b.str("group"), err);
         else if (action == "delete") good = chats.erase(owner, id, err);
-        else if (action == "fork") { const std::string n = chats.fork(owner, id, b.integer("upto", -1), err); good = !n.empty(); done["id"] = n; }
+        else if (action == "fork") {
+            std::vector<int> picks;
+            for (auto& x : b.get("picks").a) picks.push_back(x.integer(-1));
+            const std::string n = chats.fork(owner, id, b.integer("upto", -1), err, picks);
+            good = !n.empty(); done["id"] = n;
+        }
         else err = "unknown action";
         if (good) json(s, done); else fail(s, err);
         return;
