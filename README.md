@@ -45,7 +45,7 @@ Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) an
 > (3060), 79 GB (4080) or 105 GB (5090). Nothing is downloaded until you press the button. Downloads resume and are
 > verified by checksum.
 
-## Status: 0.7.3, STRATA only
+## Status: 0.7.4, STRATA only
 Release 0.6.0 is the last one that also ran llama.cpp (any `.gguf`, CPU, Vulkan): use it for PCs without an NVIDIA card.
 Tested on one PC (RTX 3080 Ti): chat, thinking, file tools, picture input (standard model), and the uncensored AtomicChat
 and Abiray builds. With less than 24 GB of graphics memory Inkling reads pictures on the processor. See [docs/SPEC.md](docs/SPEC.md).
