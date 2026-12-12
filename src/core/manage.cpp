@@ -191,6 +191,17 @@ void Chats::noteArtifact(const JobPtr& job, const std::string& rel) {
     }
 }
 
+void Chats::addMade(const std::string& owner, const std::string& chat, const std::string& rel) {
+    std::lock_guard<std::mutex> g(m_);
+    if (Chat* c = find(owner, chat)) {
+        Json made = c->doc.get("made").isNull() ? Json::array() : c->doc.get("made");
+        for (auto& f : made.a) if (f.asStr() == rel) return;
+        made.push(rel);
+        c->doc["made"] = made;
+        save(owner, *c, false);
+    }
+}
+
 std::set<std::string> Chats::artifactsOf(const std::string& owner, const std::string& chat) {
     std::set<std::string> out;
     std::lock_guard<std::mutex> g(m_);

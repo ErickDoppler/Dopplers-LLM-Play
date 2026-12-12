@@ -45,7 +45,7 @@ Models: **Qwen4-35B-A3B** (the main one) and [Inkling-2-Mini](https://huggingfac
 > (3060), 62 GB (4080) or 88 GB (5090). Nothing is downloaded until you press the button. Downloads resume and are
 > verified by checksum.
 
-## Status: 0.7.5, STRATA only
+## Status: 0.8.0, STRATA only
 Release 0.6.0 is the last one that also ran llama.cpp (any `.gguf`, CPU, Vulkan): use it for PCs without an NVIDIA card.
 Tested on one PC (RTX 3080 Ti): chat, thinking, file tools, picture input (standard model), and the uncensored AtomicChat
 and Abiray builds. With less than 24 GB of graphics memory Inkling reads pictures on the processor. See [docs/SPEC.md](docs/SPEC.md).
@@ -186,6 +186,26 @@ stay below them (done, failed or stopped, with the reason and the time) until yo
 
 **Long chats.** When a chat fills about 80 % of the model's memory, older messages are summarised for the model (also by
 the **Compress** button). You still see the whole chat. A summary loses detail, and writing it can take minutes.
+
+## The browser panel
+The **globe button** at the top right opens a browser inside the window, with tabs and an address bar. Ask for things
+like "at example.org find all news about puppies" or "open the shop, search for a kettle and compare the prices".
+The assistant can read pages, click, fill forms, press "close ad" buttons, change how a page looks, list the network
+requests and send one again, and check that something is on a page.
+
+**Scenarios.** Say "make it Scenario 1" after the assistant did something, or press **Record**, act on the page yourself
+and press **Stop**. A scenario is a small `.scenario.json` file in the artifact list. Say "play Scenario 1", drag the
+file onto the chat, or describe the steps in your own words.
+
+**Permissions** (Settings > Allowed tools > Browser): by default each site is asked once per chat. Running code on a page
+is asked, and sending a request again or clicking a button that buys, sends or deletes is asked every time. You type
+passwords yourself. The panel has its own profile (`DATA\browser`), separate from your browsers. It is in the app's own
+window only, not in the web chat. A web page can contain text that tries to steer the model: read what you allow.
+
+**Lifting the questions.** Under Browser, three switches (off by default) let the assistant type passwords, buy and pay
+without asking, and delete without asking. While any is on, the panel has a glowing red frame headed DANGER ZONE. With the
+password switch on, scenarios and the chat history hold passwords as plain text. A web page can try to steer the model, and a
+purchase or deletion may not be reversible. Sending and publishing are still asked.
 
 ## Pictures
 **`/image your description`** sends your words to the picture generator exactly as written: the chat model is not used

@@ -6,6 +6,7 @@
 #pragma once
 #include <atomic>
 #include <functional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +27,8 @@ struct AgentContext {
     bool trusted = false;                // the app's own window: may touch this PC (with permission)
     std::string project;                 // "" when no folder is set
     bool* allowEdits = nullptr;          // "allow all edits in this chat"
+    std::string chat;
+    std::set<std::string>* browserAllowed = nullptr;   // sites the browser may act on in this chat, "*" all, "js" page code
     const std::atomic<bool>* cancel = nullptr;
     std::function<Answer(const Ask&)> ask;
     std::function<void(const std::string&)> progress;

@@ -162,6 +162,19 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #menu .head{padding:4px 12px;color:var(--dim);font-size:12px}
 .note{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:90vw;overflow-wrap:anywhere;background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:8px 14px;z-index:30}
 #preview{width:var(--pw,44vw);flex:none;display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel);border-left:1px solid var(--line)}
+#browser{width:var(--bw,50vw);flex:none;display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel);border-left:1px solid var(--line)}
+#browser[hidden]{display:none}
+#bTabs{display:flex;gap:4px;padding:6px 8px 0;overflow-x:auto;flex:none}
+#bTabs .btab{display:flex;align-items:center;gap:6px;max-width:190px;padding:3px 8px;border:1px solid var(--line);border-radius:8px 8px 0 0;cursor:pointer;font-size:13px;white-space:nowrap;color:var(--dim)}
+#bTabs .btab.on{background:var(--panel2);color:inherit}
+#bTabs .btab span{overflow:hidden;text-overflow:ellipsis}
+#bTabs button{font-size:12px;padding:0 6px}
+#bBar{display:flex;gap:6px;padding:6px 8px;flex:none;border-bottom:1px solid var(--line)}
+#bAddr{flex:1;min-width:0}
+#bAddr.want{outline:2px solid #5b8cff}
+#bRec.on{background:var(--bad);color:#fff}
+#bView{flex:1;min-height:0;background:#fff}
+@media (max-width:760px){ #browser{position:fixed;inset:0;width:auto;z-index:8} }
 #preview.full{position:fixed;inset:0;width:auto;z-index:8}
 #pvGrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none;z-index:2}
 #preview.drag iframe{pointer-events:none}
@@ -209,6 +222,11 @@ pre button.pvOpen{right:68px}
 }
 @media (max-width:760px), (pointer:coarse) and (max-width:1100px){ #modelPick{max-width:130px} }
 @media (max-width:460px){ #effort{display:none} }
+.lift { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.lift input { width: auto; }
+#browser.lifted { padding: 7px; border: 2px solid #ff2b2b; box-shadow: inset 0 0 16px 3px #ff2b2b; }
+#bDanger { display: none; color: #ff2b2b; font-weight: 800; font-size: 18px; text-align: center; padding: 2px 0 6px; letter-spacing: 1px; }
+#browser.lifted #bDanger { display: block; }
 </style>
 </head>
 <body>
@@ -230,6 +248,7 @@ pre button.pvOpen{right:68px}
    <span id="who"></span>
    <button id="theme" title="Day or night mode">&#9728;</button>
    <button id="login" hidden>Log in</button>
+   <button id="tBrowser" title="Browser" hidden>&#127760;</button>
    <button id="tRight" title="Tasks and artifacts">&#9783;</button>
   </header>
   <div id="scroll"><div id="msgs"></div></div>
@@ -247,6 +266,17 @@ pre button.pvOpen{right:68px}
    </div>
   </div></div>
  </main>
+ <section id="browser" hidden>
+  <div id="bDanger">!!!! DANGER ZONE !!!!</div>
+  <div id="bTabs"></div>
+  <form id="bBar">
+   <button type="button" id="bBack" title="Back">&#8592;</button><button type="button" id="bFwd" title="Forward">&#8594;</button><button type="button" id="bReload" title="Reload">&#8635;</button>
+   <input id="bAddr" placeholder="Address" spellcheck="false" autocomplete="off">
+   <button type="button" id="bRec" title="Record what you do on the page as a scenario">&#9679; Record</button>
+   <button type="button" id="bClose" title="Hide the browser">&#10005;</button>
+  </form>
+  <div id="bView"></div>
+ </section>
  <aside id="right">
   <div class="grip" data-side="r"></div>
   <div class="sec">Running tasks</div><div id="tasks"></div>
@@ -418,6 +448,15 @@ pre button.pvOpen{right:68px}
  </section>
 
  <section data-page="toolstab">
+  <h4>Browser</h4>
+  <div class="field"><label>Browser actions</label><select id="browser_use">
+   <option value="ask">On: ask once per site in each chat</option><option value="on">On: all sites without asking</option><option value="off">Off</option></select></div>
+  <div class="meta">The assistant opens pages in a panel of this window, with its own profile, and can read, click, fill forms, look at the network and record scenarios. Unless permitted below, sending a request again and clicks that buy or delete are asked, and you type passwords yourself. Sending and publishing are always asked.</div>
+  <label class="lift"><input type="checkbox" id="browser_passwords"> Passwords: the assistant may type them</label>
+  <label class="lift"><input type="checkbox" id="browser_purchases"> Purchases: buy and pay without asking</label>
+  <label class="lift"><input type="checkbox" id="browser_deletes"> Deleting: delete without asking</label>
+  <div class="meta">The browser panel has a glowing red frame while any of these is on.</div>
+  <h4>Programs</h4>
   <div class="meta">Programs the assistant may use. You allowed each one when it asked.</div>
   <div id="toollist"></div>
  </section>
@@ -1022,6 +1061,7 @@ function artifactMenu(f, x, y) {
     : [["Download", () => saveFiles([f])]];
   showMenu(x, y, own.concat([
     ["Attach to the message", () => attachFiles([f])],
+    ...(/\.scenario\.json$/i.test(f.name) && me.desktop && state.browser ? [["Play in the browser", async () => { await attachFiles([f]); $("text").value = "Play the attached scenario."; $("text").focus(); }]] : []),
     ...(PREVIEWABLE.test(f.name) ? [["Preview", () => previewFile(f.path, f.name)]] : []),
     ["Rename...", () => renameFile(f)],
     ["Delete", () => deleteFiles([f])]
@@ -1060,6 +1100,8 @@ function renderArtifacts() {
     // on the PC a click only shows the file in its folder; nothing is ever run from here
     if (me.desktop) a.onclick = e => { e.preventDefault(); reveal(f.path); };
     row.append(check, a);
+    row.draggable = true;
+    row.ondragstart = e => e.dataTransfer.setData("text/artifact", JSON.stringify(f));
     withMenu(row, (x, y) => artifactMenu(f, x, y));
     box.append(row);
   }
@@ -1160,6 +1202,7 @@ function renderState() {
   renderFinished();
   renderArtifacts();
   renderTools();
+  renderBrowser();
   if (!$("setup").hidden) renderSetup();
   else if (!$("welcome").hidden) renderDownloads();
 }
@@ -1276,6 +1319,8 @@ function renderSetup() {
   renderDownloads();
 
   for (const id of PLAIN) show(id, s.settings[id]);
+  show("browser_use", s.settings.browser);
+  for (const id of Object.keys(LIFT)) $(id).checked = s.settings[id] === "on";
   $("version").textContent = "Dopplers LLM Play " + s.version;
   show("model", s.settings.model || s.model); show("visionFile", s.settings.vision);
   const list = $("modelList");
@@ -1379,6 +1424,74 @@ function renderSetup() {
     }
   }
 }
+
+// ---------- the browser panel: the page is a second view of the app's window, laid over #bView ----------
+let bOpen = false, bReveal = 0, bWant = 0, bPlaced = "";
+const bPost = body => post("/api/browser", body);
+const bDo = act(bPost);
+function bPlace() {
+  const r = $("bView").getBoundingClientRect();
+  const visible = bOpen && !$("browser").hidden && r.width > 50 && !document.querySelector(".modal:not([hidden]), #menu:not([hidden]), #preview.full");
+  const body = { action: "place", x: r.left, y: r.top, w: r.width, h: r.height, scale: devicePixelRatio, visible };
+  const key = JSON.stringify(visible ? body : false);
+  if (key === bPlaced || !state || !state.browser) return;
+  bPlaced = key;
+  bPost(body).catch(() => { bPlaced = ""; });
+}
+setInterval(bPlace, 150);
+function bShow(on) { bOpen = on; $("browser").hidden = !on; bPlace(); }
+function renderBrowser() {
+  const b = me && me.desktop && me.kind !== "guest" ? state.browser : null;
+  $("tBrowser").hidden = !b;
+  const set = state.setup && state.setup.settings;
+  $("browser").classList.toggle("lifted", !!set && Object.keys(LIFT).some(id => set[id] === "on"));
+  if (!b) { if (bOpen) bShow(false); return; }
+  if (b.reveal > bReveal) { bReveal = b.reveal; bShow(true); }
+  const tabs = b.tabs || [], now = tabs.find(t => t.active);
+  if (redraw($("bTabs"), tabs)) {
+    for (const t of tabs) {
+      const tab = el("div", "btab" + (t.active ? " on" : "")), x = el("button", "", "✕");
+      tab.title = t.url; tab.append(el("span", "", t.title || t.url || "New tab"), x);
+      tab.onclick = () => bDo({ action: "tab_select", tab: t.id });
+      x.onclick = e => { e.stopPropagation(); bDo({ action: "tab_close", tab: t.id }); };
+      $("bTabs").append(tab);
+    }
+    const plus = el("button", "", "+"); plus.title = "New tab"; plus.onclick = () => bDo({ action: "tab_new", url: "" });
+    $("bTabs").append(plus);
+  }
+  if (document.activeElement !== $("bAddr")) $("bAddr").value = now ? now.url : "";
+  if (b.address > bWant) { bWant = b.address; $("bAddr").value = ""; $("bAddr").classList.add("want"); $("bAddr").focus(); }
+  $("bRec").classList.toggle("on", b.recording);
+  $("bRec").textContent = b.recording ? "■ Stop" : "● Record";
+}
+$("tBrowser").onclick = () => {
+  bShow(!bOpen);
+  if (bOpen && state.browser && !(state.browser.tabs || []).length) bDo({ action: "open", url: "" });
+};
+$("bClose").onclick = () => bShow(false);
+$("bBack").onclick = () => bDo({ action: "back" });
+$("bFwd").onclick = () => bDo({ action: "forward" });
+$("bReload").onclick = () => bDo({ action: "reload" });
+$("bAddr").oninput = () => $("bAddr").classList.remove("want");
+$("bBar").onsubmit = e => {
+  e.preventDefault();
+  const url = $("bAddr").value.trim();
+  $("bAddr").classList.remove("want"); $("bAddr").blur();
+  if (url) bDo({ action: "open", url });
+};
+$("bRec").onclick = act(async () => {
+  if (!state.browser.recording) return bPost({ action: "record_start" });
+  const name = await prompt_("Name of the scenario", "Scenario 1");
+  if (name === null || name === undefined) return;
+  await bPost({ action: "record_stop", name, chat: chatId });
+});
+// files of the artifact list can be dragged onto the chat
+document.querySelector("main").addEventListener("drop", e => {
+  const data = e.dataTransfer.getData("text/artifact");
+  if (!data) return;
+  e.preventDefault(); e.stopPropagation();
+  attachFiles([JSON.parse(data)]);
+});
 
 // ---------- day and night ----------
 const theme = () => document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -1533,6 +1646,17 @@ function tab(name) {
   store.set("tab", name);
 }
 for (const b of $("tabs").children) b.onclick = () => tab(b.dataset.tab);
+const LIFT = {
+  browser_passwords: "The assistant will be able to type passwords into any page it has open. Recorded and saved scenarios, and the chat history, will hold them as plain text.",
+  browser_purchases: "The assistant will click Buy and Pay without asking you. Money spent this way may not come back, and text on a web page can try to steer the assistant.",
+  browser_deletes: "The assistant will click Delete and send DELETE requests without asking you. What is deleted may be gone for good, and text on a web page can try to steer the assistant.",
+};
+for (const id of Object.keys(LIFT)) $(id).onchange = act(async () => {
+  const on = $(id).checked;
+  if (on && !confirm(LIFT[id] + "\n\nPermit it?")) { $(id).checked = false; return; }
+  await post("/api/settings", { [id]: on ? "on" : "off" });
+});
+$("browser_use").onchange = act(async () => { await post("/api/settings", { browser: $("browser_use").value }); });
 for (const id of PLAIN) $(id).onchange = act(async () => {
   const e = $(id), v = e.value;
   e.blur();

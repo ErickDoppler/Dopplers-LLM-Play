@@ -708,7 +708,8 @@ void Chats::answerJob(const JobPtr& job) {
 
         Json doc;
         bool allowEdits = false;
-        { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; allowEdits = c->allowEdits; job->phase = "reading"; }
+        std::set<std::string> browserAllowed;
+        { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; allowEdits = c->allowEdits; browserAllowed = c->browserAllowed; job->phase = "reading"; }
         const std::string project = job->trusted ? doc.str("project") : "";
         const Json tools = agent::toolList(job->trusted, anonymous(job->user));
         auto assemble = [&]() {
@@ -796,6 +797,7 @@ void Chats::answerJob(const JobPtr& job) {
                     AgentContext ctx;
                     ctx.owner = job->user; ctx.trusted = job->trusted; ctx.project = project;
                     ctx.allowEdits = &allowEdits; ctx.cancel = &job->cancel;
+                    ctx.chat = job->chat; ctx.browserAllowed = &browserAllowed;
                     ctx.outputLimit = (size_t)std::max(6000, std::min(40000, context * 3 / 5));
                     ctx.ask = [&](const Ask& a) { return this->ask(job, a); };
                     ctx.progress = [&](const std::string& p) { std::lock_guard<std::mutex> g(m_); job->phase = p; };
@@ -806,6 +808,7 @@ void Chats::answerJob(const JobPtr& job) {
                     std::lock_guard<std::mutex> g(m_);
                     if (Chat* c = find(job->user, job->chat)) {
                         c->allowEdits = allowEdits;
+                        c->browserAllowed = browserAllowed;
                         if (!imageTool.empty()) { c->doc["imageTool"] = imageTool; doc["imageTool"] = imageTool; }
                     }
                 }

@@ -1,4 +1,5 @@
 #include "ui/window.h"
+#include "ui/browser.h"
 #include "util/sys.h"
 #include <shellapi.h>
 #include <windowsx.h>
@@ -130,6 +131,7 @@ void showWindow() {
     if (IsIconic(g_wnd)) ShowWindow(g_wnd, SW_RESTORE);
     SetForegroundWindow(g_wnd);
     if (g_ctl) { g_ctl->put_IsVisible(TRUE); fit(); g_ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }
+    browser::windowShown(true);
 }
 // no taskbar button while hidden: only the tray icon stays
 void hideToTray() {
@@ -137,6 +139,7 @@ void hideToTray() {
     if (!g_trayIcon) { ShowWindow(g_wnd, SW_MINIMIZE); return; }     // without a tray the window must stay reachable
     ShowWindow(g_wnd, SW_HIDE);
     if (g_ctl) g_ctl->put_IsVisible(FALSE);
+    browser::windowShown(false);
     if (g_hooks.firstHide && g_hooks.firstHide())
         notice(L"Still running", L"Dopplers LLM Play stays here in the tray. Click the icon to open it; right-click to exit.");
 }
@@ -217,11 +220,13 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (g_showMessage && m == g_showMessage) { showWindow(); return 0; }
     if (g_taskbarMessage && m == g_taskbarMessage) { g_trayIcon = 0; trayUpdate(true); return 0; }   // Explorer restarted
     switch (m) {
+    case browser::kMessage: browser::pump(); return 0;
     case WM_SIZE:
         if (w == SIZE_MAXIMIZED) g_maximised = true;
         else if (w == SIZE_RESTORED) g_maximised = false;
         if (w == SIZE_MINIMIZED && g_hooks.trayOnClose()) { hideToTray(); return 0; }
         if (g_ctl) g_ctl->put_IsVisible(w != SIZE_MINIMIZED);
+        browser::windowShown(w != SIZE_MINIMIZED);
         fit(); return 0;
     case WM_MOVE: if (g_ctl) g_ctl->NotifyParentWindowPositionChanged(); return 0;
     case WM_SETFOCUS: if (g_ctl) g_ctl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return 0;
@@ -247,6 +252,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_ENDSESSION: if (w) DestroyWindow(h); return 0;              // Windows is shutting down
     case WM_DESTROY: {
         if (g_hooks.closing) g_hooks.closing();
+        browser::shutdown();
         KillTimer(h, 1);
         NOTIFYICONDATAW n = trayData();
         Shell_NotifyIconW(NIM_DELETE, &n); g_trayIcon = 0;
@@ -292,6 +298,7 @@ int runWindow(const std::string& url, const std::string& origin, const WindowHoo
                                                ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
     HMODULE loader = LoadLibraryW(sys::widen(sys::join(sys::dataDir(), "WebView2Loader.dll")).c_str());
     CreateEnv create = loader ? (CreateEnv)(void*)GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions") : nullptr;
+    if (loader) browser::start(g_wnd, loader, g_origin);
     if (!create) noWebView(L"DATA\\WebView2Loader.dll is missing");
     else {
         const std::wstring profile = sys::widen(sys::join(sys::dataDir(), "webview"));

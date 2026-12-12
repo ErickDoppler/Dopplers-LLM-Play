@@ -66,8 +66,9 @@ public:
     // copies without overwriting anything; returns how many, -1 on failure
     int copyArtifacts(const std::string& owner, const std::vector<std::string>& paths, const std::string& folder, std::string& err);
     static std::string userDir(const std::string& owner);
+    void addMade(const std::string& owner, const std::string& chat, const std::string& rel);   // a file made for a chat outside an answer
 private:
-    struct Chat { Json doc; long long rev = 1; bool allowEdits = false; };
+    struct Chat { Json doc; long long rev = 1; bool allowEdits = false; std::set<std::string> browserAllowed; };
     struct Job {
         std::string user, chat, title, phase = "waiting", reasoning;
         bool trusted = false, compressOnly = false;

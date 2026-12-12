@@ -24,6 +24,8 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
    You can untick parts, or press "Not now" and choose later in Settings > Models.
 
 4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
+   The globe button opens a browser inside the window: the assistant can read pages, click, fill forms, look at
+   network requests and record or replay scenarios. It asks first (Settings > Allowed tools > Browser).
 5. In the chat, "/image your description" sends your words straight to the picture generator.
 6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window
    switches models; Settings > Web access chooses the model for anonymous visitors.

@@ -176,3 +176,16 @@ Replaces the first decisions above about llama.cpp, backends and "any .gguf".
   2.7 K tokens 2.4 s once the file is cached; with the file cold, that prompt takes about 50 s from a hard drive.
 * Programs the app starts get only their three standard handles (`sys::startProcess`): before, a file written at that
   moment could be inherited by the engine and block saving that chat until the engine ended (error 32).
+
+## Browser actions (2026-12-12)
+- A second WebView2 (own profile `DATA\browser`) lies over the panel of the chat page; not an iframe: many sites refuse to
+  be framed and a frame cannot be scripted. `src/ui/browser.*` drives it through the DevTools protocol (evaluate, input,
+  network log, recorder binding); `src/core/webact.*` holds the model's `browser_*` tools, permissions and scenarios.
+- The chat's view must stay at the bottom of the child windows, else the pages are hidden behind it.
+- Only http and https pages; never the app's own address. Downloads the assistant's clicks would start are cancelled.
+- Scenario: `{"llmplayScenario":1,"name","goal","steps":[{"do":"open|click|type|select|press|scroll|wait|check|js|goal",...}]}`.
+  Passwords are never stored. A failed step goes back to the model, which can go on with `from=`.
+- Verified on a local test page with Qwen4 Balanced: find text, close all ads, click, network log, resend POST, restyle,
+  save, play, record with real mouse and key messages, play an attached file. Not tried on public sites.
+- Settings `browser_passwords`, `browser_purchases`, `browser_deletes` (default off, changed from the app window only, each confirmed)
+  lift the password rule and the buy and delete questions; any of them on draws the red DANGER ZONE frame.

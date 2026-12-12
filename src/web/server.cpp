@@ -1,4 +1,6 @@
 #include "web/server.h"
+#include "core/webact.h"
+#include "ui/browser.h"
 #include "web/auth.h"
 #include "web/tls.h"
 #include "ui/window.h"
@@ -225,6 +227,7 @@ Json setupJson() {
     setup["images"] = iset;
     for (const char* k : {"curtain_path", "speaker"}) setup["settings"][k] = st.str(k);
     setup["settings"]["tray"] = st.str("tray");
+    for (const char* k : {"browser", "browser_passwords", "browser_purchases", "browser_deletes"}) setup["settings"][k] = st.str(k);
     setup["version"] = PLAY_VERSION;
     const media::Features f = media::features();
     Json md = Json::object();
@@ -444,6 +447,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         j["me"] = me;
         j["engine"] = engineJson(desktop, guest);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
+        if (desktop && browser::available() && Settings::get().str("browser") != "off") j["browser"] = browser::state();
         if (!guest) { j["chats"] = chats.list(owner); j["groups"] = chats.groups(owner); }
         j["painters"] = painters(desktop);
         j["tasks"] = chats.tasks(owner, desktop);
@@ -582,6 +586,26 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (b.str("action") == "stop") Engine::get().stop(); else Engine::get().start();
         json(s, done); return;
     }
+    if (r.path == "/api/browser") {                         // the browser panel of the app's window
+        const std::string action = b.str("action");
+        if (!browser::available() || Settings::get().str("browser") == "off") { fail(s, "browser actions are switched off (Settings > Allowed tools)"); return; }
+        if (action == "place") {
+            const double k = std::max(0.5, std::min(5.0, b.num("scale", 1.0)));
+            browser::place((int)(b.num("x", 0) * k), (int)(b.num("y", 0) * k), (int)(b.num("w", 0) * k), (int)(b.num("h", 0) * k), b.boolean("visible", false));
+        } else if (action == "open" || action == "tab_new") {
+            if (!browser::open(sys::trim(b.str("url")), action == "tab_new", err)) { fail(s, err); return; }
+        } else if (action == "tab_select") browser::selectTab(b.integer("tab", 0));
+        else if (action == "tab_close") browser::closeTab(b.integer("tab", 0));
+        else if (action == "back" || action == "forward" || action == "reload") browser::history(action);
+        else if (action == "record_start") webact::startRecording();
+        else if (action == "record_stop") {
+            const std::string rel = webact::stopRecording(owner, sys::trim(b.str("name")), err);
+            if (rel.empty()) { fail(s, err); return; }
+            chats.addMade(owner, b.str("chat"), rel);
+            done["path"] = rel;
+        } else { fail(s, "unknown action"); return; }
+        json(s, done); return;
+    }
     if (r.path == "/api/theme") { setDarkTitle(b.boolean("dark", true)); json(s, done); return; }
     if (r.path == "/api/model/test") {
         if (chats.anyBusy()) { fail(s, "wait until the running answers are finished"); return; }
@@ -681,6 +705,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("command_timeout", 10, 86400, nullptr);
         number("anonymous_max_tokens", 256, 131072, nullptr);
         oneOf("tray", {"on", "off"}, nullptr);
+        oneOf("browser", {"off", "ask", "on"}, nullptr);
+        for (const char* k : {"browser_passwords", "browser_purchases", "browser_deletes"}) oneOf(k, {"on", "off"}, nullptr);
         oneOf("image_tool", {"ask", "internal", "bakery"}, nullptr);
         oneOf("image_internal", {"on", "off"}, nullptr);
         oneOf("krea_backend", {"", "Auto", "Vulkan", "CUDA", "CPU"}, nullptr);
