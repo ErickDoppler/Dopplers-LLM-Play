@@ -32,7 +32,10 @@ std::vector<std::string> Engine::models() {
         if (l.rfind("sd/", 0) == 0 || l.rfind("loras/", 0) == 0 || l.rfind("sd\\", 0) == 0 || l.rfind("loras\\", 0) == 0) continue;
         out.push_back(f);
     }
-    std::sort(out.begin(), out.end());
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {   // Qwen4 first in every list
+        const bool qa = family(a) == Family::Qwen4, qb = family(b) == Family::Qwen4;
+        return qa != qb ? qa : a < b;
+    });
     return out;
 }
 

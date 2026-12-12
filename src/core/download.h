@@ -16,7 +16,6 @@ struct PackFile {
 
 struct Pack {
     std::string id, label, note;
-    bool required = false;              // needed for a first chat
     bool zip = false;                   // unpacked under DATA, otherwise stored in MODEL
     std::vector<PackFile> files;
     std::vector<std::string> proof;     // files under DATA that show an unpacked pack is installed

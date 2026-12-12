@@ -27,54 +27,6 @@ std::vector<Pack> catalog() {
     const std::string strata = "https://github.com/Niko1221/Strata/releases/download/";
     std::vector<Pack> v;
     const int cuda = cudaDriverMajor();
-    // STRATA's engines run on NVIDIA graphics cards: the current build needs a driver with CUDA 13, an older one CUDA 12.
-    if (cuda >= 1200) {
-        Pack p; p.id = "engine"; p.label = "Engine for Inkling-2-Mini"; p.required = true; p.zip = true; p.card = 1;
-        p.note = "STRATA (github.com/Niko1221/Strata, MIT), release v0.2.25. Needs an NVIDIA RTX card.";
-        if (cuda >= 1300) {
-            p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda13.tar.gz", "strata-inkling.tar.gz", 445987319ull,
-                        "e60431ab33d5bdb13f2380392cd8412097e3ba80a3aca1aaae61acb1e4db9b8e", "strata\\inkling"}};
-            p.proof = {"strata\\inkling\\strata-inkling.exe", "strata\\inkling\\cublas64_13.dll"};
-        } else {
-            p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda12.tar.gz", "strata-inkling.tar.gz", 640701055ull,
-                        "239e74bf821e579799da8c64b2677fec7a8b88d6e2c41873e0e6de6ccfab59c7", "strata\\inkling"}};
-            p.proof = {"strata\\inkling\\strata-inkling.exe", "strata\\inkling\\cublas64_12.dll"};
-        }
-        v.push_back(p);
-    }
-    {
-        Pack p; p.id = "model"; p.label = "Inkling-2-Mini (language model)"; p.required = true; p.card = 1;
-        p.note = "Thinking Machines Lab, Apache-2.0. Needs about 24 GB of free memory.";
-        p.files = {{hf + "Inkling-2-Mini-IQ4_NL.gguf", "Inkling-2-Mini-IQ4_NL.gguf", 17627940768ull,
-                    "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4"}};
-        v.push_back(p);
-    }
-    {
-        Pack p; p.id = "vision"; p.label = "Inkling-2-Mini image input"; p.card = 1;
-        p.note = "Lets Inkling look at pictures, for every Inkling build below.";
-        p.files = {{"https://huggingface.co/SC117/Inkling-2-Mini-abliterated-Strata/resolve/ae324ac3676b97a3f67b475ffc2534c7521ff7c4/Inkling-2-Mini-Vision.strata",
-                    "Inkling-2-Mini-Vision.strata", 636526592ull, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677"}};
-        v.push_back(p);
-    }
-    // Third-party builds of the same model with its refusals removed. Fixed revisions, so the checksums stay right.
-    auto variant = [&](const char* id, const char* label, const char* by, const char* repo, const char* revision,
-                       const char* file, unsigned long long size, const char* sha) {
-        Pack p; p.id = id; p.label = label;
-        p.note = std::string("Uncensored: a third-party build by ") + by + " with the model's refusals removed. It also follows harmful "
-                 "requests. Not made or checked by Thinking Machines Lab or by this app. Optional.";
-        p.files = {{std::string("https://huggingface.co/") + repo + "/resolve/" + revision + "/" + file, file, size, sha}};
-        v.push_back(p);
-    };
-    variant("model-abiray", "Inkling-2-Mini Uncensored, Abiray (IQ4_NL)", "Abiray (from OpenUncensored)", "Abiray/Inkling-2-Mini-Uncensored-GGUF",
-            "4f86d37974746901ab40a9a34bcd309ca64a4c83", "Inkling-2-Mini-Uncensored-IQ4_NL.gguf", 14922756096ull,
-            "e6680ab9f97c4aadee065273ec063124d543c66708c0a7d64849c424c3dbdace");
-    variant("model-atomic", "Inkling-2-Mini Uncensored, AtomicChat (Q4_K)", "AtomicChat", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
-            "08c8d66f208fc48bb0d801cd5374e38fc691cfd3", "Inkling-2-Mini-Uncensored-AD-Q4_K.gguf", 16525559776ull,
-            "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f");
-    variant("model-unbound", "Inkling-2-Mini Unbound v3.1, nokeepai (Q4_K_M)", "nokeepai", "nokeepai/Inkling-2-Mini-Unbound-GGUF",
-            "6b0dba38f61bee699689542ec2a9a82750f04341", "Inkling-2-Mini-Unbound-v3.1-Q4_K_M.gguf", 17782517280ull,
-            "8234fa1ac69423f6370e4d32684b103b56286bb9ade33cdfd73fea1475ff99df");
-
 // Qwen4-35B-A3B runs on STRATA's engine, which needs an NVIDIA driver with CUDA 13 (580.65 or newer).
     if (cuda >= 1300) {
         Pack e; e.id = "strata"; e.label = "Engine for Qwen4"; e.zip = true; e.card = 1;
@@ -113,6 +65,55 @@ std::vector<Pack> catalog() {
         size("qwen4-ultra", "Qwen4-35B-A3B Ultra (most accurate)", "The largest, for cards with much video memory.",
              "Qwen4-35B-A3B-Ultra-abliterated.strata", 28078309376ull, "884b493fd949ef5dd7c0a5011e2fc4178e144af1c70ee6541f7716ad2be95cb0", 3);
     }
+    // STRATA's engines run on NVIDIA graphics cards: the current build needs a driver with CUDA 13, an older one CUDA 12.
+    if (cuda >= 1200) {
+        Pack p; p.id = "engine"; p.label = "Engine for Inkling-2-Mini"; p.zip = true; p.card = 1;
+        p.note = "STRATA (github.com/Niko1221/Strata, MIT), release v0.2.25. Needs an NVIDIA RTX card.";
+        if (cuda >= 1300) {
+            p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda13.tar.gz", "strata-inkling.tar.gz", 445987319ull,
+                        "e60431ab33d5bdb13f2380392cd8412097e3ba80a3aca1aaae61acb1e4db9b8e", "strata\\inkling"}};
+            p.proof = {"strata\\inkling\\strata-inkling.exe", "strata\\inkling\\cublas64_13.dll"};
+        } else {
+            p.files = {{strata + "v0.2.25/strata-inkling-0.1.73-windows-x86_64-cuda-cuda12.tar.gz", "strata-inkling.tar.gz", 640701055ull,
+                        "239e74bf821e579799da8c64b2677fec7a8b88d6e2c41873e0e6de6ccfab59c7", "strata\\inkling"}};
+            p.proof = {"strata\\inkling\\strata-inkling.exe", "strata\\inkling\\cublas64_12.dll"};
+        }
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "model"; p.label = "Inkling-2-Mini (language model)"; p.card = 1; p.needs = {"engine"};
+        p.note = "Thinking Machines Lab, Apache-2.0. Needs about 24 GB of free memory.";
+        p.files = {{hf + "Inkling-2-Mini-IQ4_NL.gguf", "Inkling-2-Mini-IQ4_NL.gguf", 17627940768ull,
+                    "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4"}};
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "vision"; p.label = "Inkling-2-Mini image input"; p.card = 1;
+        p.note = "Lets Inkling look at pictures, for every Inkling build below.";
+        p.files = {{"https://huggingface.co/SC117/Inkling-2-Mini-abliterated-Strata/resolve/ae324ac3676b97a3f67b475ffc2534c7521ff7c4/Inkling-2-Mini-Vision.strata",
+                    "Inkling-2-Mini-Vision.strata", 636526592ull, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677"}};
+        v.push_back(p);
+    }
+    // Third-party builds of the same model with its refusals removed. Fixed revisions, so the checksums stay right.
+    auto variant = [&](const char* id, const char* label, const char* by, const char* repo, const char* revision,
+                       const char* file, unsigned long long size, const char* sha) {
+        Pack p; p.id = id; p.label = label;
+        p.note = std::string("Uncensored: a third-party build by ") + by + " with the model's refusals removed. It also follows harmful "
+                 "requests. Not made or checked by Thinking Machines Lab or by this app. Optional.";
+        p.files = {{std::string("https://huggingface.co/") + repo + "/resolve/" + revision + "/" + file, file, size, sha}};
+        p.needs = {"engine"};
+        v.push_back(p);
+    };
+    variant("model-abiray", "Inkling-2-Mini Uncensored, Abiray (IQ4_NL)", "Abiray (from OpenUncensored)", "Abiray/Inkling-2-Mini-Uncensored-GGUF",
+            "4f86d37974746901ab40a9a34bcd309ca64a4c83", "Inkling-2-Mini-Uncensored-IQ4_NL.gguf", 14922756096ull,
+            "e6680ab9f97c4aadee065273ec063124d543c66708c0a7d64849c424c3dbdace");
+    variant("model-atomic", "Inkling-2-Mini Uncensored, AtomicChat (Q4_K)", "AtomicChat", "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+            "08c8d66f208fc48bb0d801cd5374e38fc691cfd3", "Inkling-2-Mini-Uncensored-AD-Q4_K.gguf", 16525559776ull,
+            "36e99f1f56ca33cb356f19d7e3822938f65af1cde978ad13170238928d4c955f");
+    variant("model-unbound", "Inkling-2-Mini Unbound v3.1, nokeepai (Q4_K_M)", "nokeepai", "nokeepai/Inkling-2-Mini-Unbound-GGUF",
+            "6b0dba38f61bee699689542ec2a9a82750f04341", "Inkling-2-Mini-Unbound-v3.1-Q4_K_M.gguf", 17782517280ull,
+            "8234fa1ac69423f6370e4d32684b103b56286bb9ade33cdfd73fea1475ff99df");
+
     const std::string sd = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1158-b3319c0/";
     {
         Pack p; p.id = "sd";p.label = "Image engine (CPU and Vulkan)"; p.zip = true;

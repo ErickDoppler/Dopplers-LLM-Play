@@ -165,18 +165,10 @@ Json setupJson() {
     Settings& st = Settings::get();
     Json setup = Json::object();
     Json packs = Json::array();
-    bool ready = true;
     for (auto& p : catalog()) {
         const bool inst = packInstalled(p);
         bool usable = inst;                  // a model is not ready without what it needs
         for (auto& n : p.needs) for (auto& q : catalog()) if (q.id == n && !packInstalled(q)) usable = false;
-        // The required model counts as present when any other model file is there,
-        // and the Inkling engine is not needed when a Qwen4 model has its own.
-        const std::string chosen = e.chosenModel();
-        const bool needed = p.required && !(p.id == "model" && !chosen.empty()) &&
-                            !(p.id == "engine" && !chosen.empty() && Engine::family(chosen) == Engine::Family::Qwen4 &&
-                              !Engine::engineExe(Engine::Family::Qwen4).empty());
-        if (needed && !inst) ready = false;
         Json o = Json::object();
         o["id"] = p.id; o["label"] = p.label; o["note"] = p.note; o["size"] = sys::humanSize(p.bytes());
         unsigned long long left = inst ? 0 : p.bytes();       // still to download
@@ -186,10 +178,12 @@ Json setupJson() {
         Json needs = Json::array();
         for (auto& n : p.needs) needs.push(n);
         o["needs"] = needs;
-        o["installed"] = usable; o["required"] = needed; o["card"] = (double)p.card;
+        o["installed"] = usable; o["card"] = (double)p.card;
         packs.push(o);
     }
-    setup["packs"] = packs; setup["ready"] = ready && cudaDriverMajor() >= 1200;
+    setup["packs"] = packs;
+    const std::string chosen = e.chosenModel();          // ready: there is a model and the engine it runs on
+    setup["ready"] = !chosen.empty() && !Engine::engineExe(Engine::family(chosen)).empty() && cudaDriverMajor() >= 1200;
     const DownloadState d = Downloader::get().state();
     Json dl = Json::object();
     dl["running"] = d.running; dl["failed"] = d.failed; dl["done"] = d.done; dl["phase"] = d.phase; dl["file"] = d.file;

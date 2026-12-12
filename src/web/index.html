@@ -1209,7 +1209,10 @@ const PLAIN = ["reasoning", "context", "web", "web_tls", "anonymous", "web_port"
 const cardOf = s => +store.get("card") || (mb => mb > 20000 ? 3 : mb > 13000 ? 2 : 1)(Math.max(0, ...s.devices.map(d => d.mb)));
 const SD_PACKS = ["sd", "sd-cuda", "sdxl"], isQwen = id => id === "strata" || id.startsWith("qwen4");
 const unused = (s, p) => s.settings.image_internal === "off" && SD_PACKS.includes(p.id);     // without the built-in generator
-const inSet = (s, p) => p.card > 0 && p.card <= cardOf(s) && !unused(s, p) && !(s.ramGB < 60 && isQwen(p.id));
+// Qwen4 is the main model. Inkling-2-Mini waits under "Other downloads", except on a PC that cannot run Qwen4.
+const INKLING_PACKS = ["engine", "model", "vision"];
+const qwenRuns = s => s.ramGB >= 60 && s.packs.some(p => p.id === "strata");
+const inSet = (s, p) => INKLING_PACKS.includes(p.id) ? !qwenRuns(s) : p.card > 0 && p.card <= cardOf(s) && !unused(s, p) && !(isQwen(p.id) && !qwenRuns(s));
 const ticked = () => [...document.querySelectorAll("#downloads input:checked:not(:disabled)")].map(c => c.value);
 const gb = b => b >= 1e9 ? (b / 1073741824).toFixed(1) + " GB" : Math.ceil(b / 1048576) + " MB";
 function downloadTotal() {
@@ -1221,7 +1224,8 @@ function downloadTotal() {
   $("dlStart").disabled = s.download.running || !bytes || s.noGpu;
   $("cardWarn").textContent = s.noGpu ? "No supported graphics card was found. The language models need an NVIDIA RTX card with a current driver."
     : bytes > s.diskFreeGB * 1073741824 ? "Not enough disk space: " + gb(bytes) + " to download, " + s.diskFreeGB.toFixed(0) + " GB free."
-    : s.ramGB < 60 ? "Qwen4 needs about 64 GB of memory and this PC has " + s.ramGB.toFixed(0) + " GB, so it is not ticked." : "";
+    : s.ramGB < 60 ? "Qwen4 needs about 64 GB of memory and this PC has " + s.ramGB.toFixed(0) + " GB, so Inkling-2-Mini is ticked instead."
+    : !qwenRuns(s) ? "Qwen4 needs NVIDIA driver 580.65 or newer, so Inkling-2-Mini is ticked instead." : "";
 }
 function renderDownloads() {
   const s = state && state.setup;
@@ -1236,7 +1240,7 @@ function renderDownloads() {
       if (unused(s, p)) continue;
       const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id;
       c.checked = !p.installed && inSet(s, p); c.disabled = p.installed;
-      const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : p.required ? " (needed)" : ""));
+      const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : ""));
       t.append(el("small", "", p.note)); row.append(c, t); (inSet(s, p) ? box : more).append(row);
       c.onchange = () => {        // what the choice cannot work without is ticked with it
         if (c.checked) for (const id of p.needs) { const n = $("downloads").querySelector('input[value="' + id + '"]'); if (n && !n.disabled) n.checked = true; }

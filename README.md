@@ -1,7 +1,7 @@
 # Dopplers LLM Play
 
 A native Windows app that runs a language model on your own PC and chats with it, with picture input.
-Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) and **Qwen4-35B-A3B**, run by
+Models: **Qwen4-35B-A3B** (the main one) and [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF), run by
 [STRATA](https://github.com/Niko1221/Strata) on **NVIDIA RTX graphics cards**. No Python, no cloud.
 
 ## ⚠️ $\color{red}{\textbf{DISCLAIMER: READ BEFORE USE}}$ ⚠️
@@ -41,8 +41,8 @@ Models: [Inkling-2-Mini](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) an
 > Naming them here does not mean they are affiliated with this app or endorse it.
 
 > ## ⚠️ The app downloads gigabytes of data
-> The program itself is small. On first start it asks you to download everything for your graphics card: about 58 GB
-> (3060), 79 GB (4080) or 105 GB (5090). Nothing is downloaded until you press the button. Downloads resume and are
+> The program itself is small. On first start it asks you to download everything for your graphics card: about 41 GB
+> (3060), 62 GB (4080) or 88 GB (5090). Nothing is downloaded until you press the button. Downloads resume and are
 > verified by checksum.
 
 ## Status: 0.7.5, STRATA only
@@ -54,14 +54,15 @@ and Abiray builds. With less than 24 GB of graphics memory Inkling reads picture
 1. Download `DopplersLLMPlay-<version>-win64.zip` from the **Releases** page and unpack it anywhere you can write to.
 2. Run `DopplersLLMPlay.exe`. The program is not signed, so Windows may warn about an unknown publisher.
 3. On the first start the app asks you to download everything: choose your graphics card (3060, 4080 or 5090) and press
-   the button (about 58, 79 or 105 GB). Nothing is downloaded before that.
+   the button (about 41, 62 or 88 GB). Nothing is downloaded before that.
 
 **Tray.** Closing or minimising the window keeps the app in the system tray with nothing on the taskbar; click the icon
 to open it, right-click to exit (or change what the close button does in Settings > General). The icon shows a green dot
 while it works, amber when it waits for your answer and red when the model could not start. `--tray` starts it hidden.
 
 ## Other models, and switching
-**Settings > Models > Downloads** also offers three third-party **uncensored** builds of Inkling-2-Mini: Abiray
+**Settings > Models > Downloads > Other downloads** offers Inkling-2-Mini (about 18 GB, with its own engine; a PC that
+cannot run Qwen4 gets it ticked on the first start instead) and three third-party **uncensored** builds of it: Abiray
 (IQ4_NL, 14.9 GB), AtomicChat (Q4_K, 16.5 GB) and nokeepai Unbound v3.1 (Q4_K_M, 17.8 GB, not run here). The picture
 input file serves all of them. Their refusals are removed, so they also follow harmful requests; neither Thinking
 Machines Lab nor this app has made or checked them. Nothing is selected for you.
