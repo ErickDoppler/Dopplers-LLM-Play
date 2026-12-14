@@ -49,6 +49,7 @@ struct ToolResult {
     std::string shown;                   // details shown in the chat
     bool ok = true;
     Json image;                          // set when a picture was made: how, so that it can be made again
+    Json docs;                           // documents the user can open from this step: [{path (in the project), place}]
 };
 
 namespace agent {
@@ -61,6 +62,8 @@ ToolResult picture(AgentContext& c, images::Request request, const std::string& 
 bool chooseTool(AgentContext& c, std::string& tool, ToolResult& result);
 // "" when the folder may be a project folder, else why not; full receives the cleaned path
 std::string checkProject(const std::string& path, std::string& full);
+// the full path of a file inside the project folder, "" when it is not inside
+std::string projectFile(const std::string& project, const std::string& path);
 Json allowedToolsJson();                                          // [{name,path}]
 void forgetTool(const std::string& name);
 }

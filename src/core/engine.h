@@ -12,6 +12,7 @@
 #include <vector>
 #include "core/qwen4.h"
 #include "core/strata.h"
+#include "core/turns.h"
 #include "util/json.h"
 
 struct Device { std::string id, name; unsigned long long totalMiB = 0, freeMiB = 0; };
@@ -66,6 +67,9 @@ public:
     // plentyOfRam() a model that was loaded is loaded again as soon as the loan ends
     struct Loan { Engine* engine = nullptr; ~Loan(); };
     bool lend(Loan& loan, const std::atomic<bool>& cancel);
+    // for the requests this thread makes next: how many the task has had, whether another answer is under way, and
+    // where to say that it waits its turn
+    static void setTurn(int had, bool beside, std::function<void(bool)> waiting);
     // maxTokens: limit of the answer, 0 = none
     Reply chat(const std::string& model, bool priority, const Json& messages, const Json& tools, const std::string& reasoning,
                int maxTokens, const std::atomic<bool>& cancel, const std::function<void(const Delta&)>& onDelta);
@@ -102,7 +106,12 @@ private:
     TestState test_;
     strata::Process strata_;
     std::atomic<bool> running_{false};
-    std::mutex turn_;                                  // the engine answers one request at a time
+    // what each of the engine's slots has read, to send a conversation where it was before (turn_ taken)
+    struct Slot { std::vector<int> held; unsigned long long used = 0; };
+    std::vector<Slot> slots_;
+    unsigned long long uses_ = 0;
+    int slotFor(const std::vector<int>& ids);
+    Turns turn_;                                       // the engine answers one request at a time
     qwen4::Tokenizer tok_;
     std::string tokFor_;
     Family family_ = Family::Inkling;                  // of the loaded model

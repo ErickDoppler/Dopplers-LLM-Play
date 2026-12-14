@@ -27,13 +27,15 @@ public:
     // fresh: a new one even when an empty chat is there to be used again
     std::string create(const std::string& owner, const std::string& group = "", bool fresh = false);
     Json list(const std::string& owner);            // [{id,title,group,updated,busy,asking}] newest first
+    Json search(const std::string& owner, const std::string& text);   // [{id,title,updated,hits,message,snippet}] newest first
     Json groups(const std::string& owner);          // ["name", ...]
     // full = for the app's own window: includes the project folder
     Json view(const std::string& owner, const std::string& id, bool full);
     long long rev(const std::string& owner, const std::string& id);
     // files: paths relative to the owner's folder. trusted: sent from the app's own window (agent tools).
     bool send(const std::string& owner, const std::string& id, const std::string& text,
-              const std::vector<std::string>& files, const std::string& reasoning, bool trusted, std::string& err);
+              const std::vector<std::string>& files, const std::string& reasoning, bool trusted, std::string& err,
+              bool spoken = false);       // said aloud in hands-free talk and written down by the computer
     bool compress(const std::string& owner, const std::string& id, std::string& err);
     // makes the picture of one step again with another generator or model
     bool redo(const std::string& owner, const std::string& id, int message, int part, const std::string& tool, const std::string& model,
@@ -43,6 +45,7 @@ public:
     bool setProject(const std::string& owner, const std::string& id, const std::string& folder, std::string& err);
     void stop(const std::string& owner, const std::string& id);
     bool anyBusy();
+    bool busy(const std::string& chat);             // an answer of this chat is being made
     // for the tray: how much is going on, whether something waits for an answer, and the owner's finished answers
     void activity(int& running, bool& asking, unsigned long& finished);
     bool rename(const std::string& owner, const std::string& id, const std::string& title, std::string& err);
@@ -67,11 +70,17 @@ public:
     int copyArtifacts(const std::string& owner, const std::vector<std::string>& paths, const std::string& folder, std::string& err);
     static std::string userDir(const std::string& owner);
     void addMade(const std::string& owner, const std::string& chat, const std::string& rel);   // a file made for a chat outside an answer
+    // adds a finished exchange (a scheduled run) to the chat, making it first when "id" is empty or gone
+    void report(const std::string& owner, std::string& id, const std::string& title, const std::string& asked, const std::string& answer,
+                const std::string& file);
 private:
     struct Chat { Json doc; long long rev = 1; bool allowEdits = false; std::set<std::string> browserAllowed; };
+    std::set<std::string> answered_;              // chats that got an answer since the program started (under m_)
     struct Job {
         std::string user, chat, title, phase = "waiting", reasoning;
         bool trusted = false, compressOnly = false;
+        bool guarded = false;                        // for a child: nothing is shown before it was checked
+        std::string who;                             // the character answering, shown from the start ("" for Default)
         std::string model;                           // the language model that answers this task
         Json again;                                  // "make it again": the stored picture settings
         std::string againTool, againModel;

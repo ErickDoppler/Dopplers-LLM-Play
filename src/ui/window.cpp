@@ -84,6 +84,18 @@ struct NewWindow : Handler<ICoreWebView2NewWindowRequestedEventHandler> {
     }
 };
 
+// the chat's own page may use the microphone (voice input, started by its button)
+struct Microphone : Handler<ICoreWebView2PermissionRequestedEventHandler> {
+    Microphone() : Handler(IID_ICoreWebView2PermissionRequestedEventHandler) {}
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) override {
+        LPWSTR uri = nullptr; a->get_Uri(&uri);
+        COREWEBVIEW2_PERMISSION_KIND kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+        a->get_PermissionKind(&kind);
+        if (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE && ours(uri)) a->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+        CoTaskMemFree(uri); return S_OK;
+    }
+};
+
 void fit() { if (g_ctl) { RECT r; GetClientRect(g_wnd, &r); g_ctl->put_Bounds(r); } }
 
 // ---------------------------------------------------------------- tray
@@ -171,6 +183,7 @@ void tick() {
     const AppStatus before = g_status;
     g_status = g_hooks.status();
     trayUpdate(g_trayIcon == 0);
+    if (g_status.reports > before.reports) { notice(L"Scenario", sys::widen(g_status.report)); return; }
     const bool away = !IsWindowVisible(g_wnd) || IsIconic(g_wnd) || GetForegroundWindow() != g_wnd;
     if (!away) return;
     if (g_status.asking && !before.asking) notice(L"Your answer is needed", L"The assistant waits for a permission or a choice.");
@@ -196,6 +209,7 @@ struct ControllerDone : Handler<ICoreWebView2CreateCoreWebView2ControllerComplet
         EventRegistrationToken t;
         auto* nav = new NavStarting(); g_view->add_NavigationStarting(nav, &t); nav->Release();
         auto* nw = new NewWindow(); g_view->add_NewWindowRequested(nw, &t); nw->Release();
+        auto* mic = new Microphone(); g_view->add_PermissionRequested(mic, &t); mic->Release();
         ICoreWebView2Settings* s = nullptr;
         if (SUCCEEDED(g_view->get_Settings(&s)) && s) { s->put_IsStatusBarEnabled(FALSE); s->put_AreDevToolsEnabled(FALSE); s->Release(); }
         fit();
@@ -303,7 +317,14 @@ int runWindow(const std::string& url, const std::string& origin, const WindowHoo
     else {
         const std::wstring profile = sys::widen(sys::join(sys::dataDir(), "webview"));
         auto* done = new EnvironmentDone();
+        // hands-free talk starts with the program: its sound must not wait for a click. Only for our own page,
+        // so what the loader reads is put back before the browser panel makes its own.
+        wchar_t had[2048] = L"";
+        const DWORD got = GetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", had, 2048);
+        const std::wstring before = got && got < 2048 ? had : L"";
+        SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", (before + L" --autoplay-policy=no-user-gesture-required").c_str());
         const HRESULT hr = create(nullptr, profile.c_str(), nullptr, done);
+        SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", before.empty() ? nullptr : before.c_str());
         done->Release();
         if (FAILED(hr)) noWebView(L"error " + std::to_wstring((unsigned long)hr));
     }

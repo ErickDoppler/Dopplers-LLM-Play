@@ -18,7 +18,8 @@ bool available();                                  // false without a window (--
 // {tabs:[{id,title,url,active}], recording, reveal, address}
 Json state();
 // url "" opens a blank page and highlights the address bar; waits until the page has loaded
-bool open(const std::string& url, bool newTab, std::string& err);
+// quiet: a run in the background, which does not show the panel or take the keyboard
+bool open(const std::string& url, bool newTab, std::string& err, bool quiet = false);
 bool selectTab(int id);
 bool closeTab(int id);
 void history(const std::string& way);              // back, forward, reload
@@ -31,6 +32,8 @@ bool cdp(const std::string& method, const Json& params, Json& result, std::strin
 // runs JavaScript in the page and gives its value
 bool eval(const std::string& script, Json& value, std::string& err, int timeoutMs = 20000);
 void settle(int ms = 15000);                       // waits until the page is loaded and quiet
+// a JPEG of the active tab in base64, also while the panel or the window is hidden; "" when it cannot be taken
+std::string snapshot();
 std::string url();                                 // of the active tab, "" when none
 void acting();                                     // the assistant works on the page: no downloads, no dialogs
 

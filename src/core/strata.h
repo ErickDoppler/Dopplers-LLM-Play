@@ -1,6 +1,7 @@
 // Drives one of STRATA's engines (github.com/Niko1221/Strata, MIT) as a child process over its line
 // protocol: token numbers in, token numbers out. One request at a time; the engine keeps what it has read and only
-// reads what is new when the next prompt continues the last one.
+// reads what is new when the next prompt continues the last one. With --parallel N it has N slots, each keeping its
+// own conversation (only the first one drafts tokens ahead, so the others write more slowly).
 #pragma once
 #include <winsock2.h>
 #include <windows.h>
@@ -34,10 +35,10 @@ public:
     DWORD pid() const;
     int context() const { return context_; }
     const std::string& info() const { return info_; }       // the engine's INFO line
-    // images: files, one for each picture place in the prompt
+    // images: files, one for each picture place in the prompt. slot: 0, or one of the engine's further slots
     Stats generate(const std::vector<int>& ids, const std::vector<std::string>& images, int maxNew, const Sampling& s,
                    const std::atomic<bool>& cancel, const std::function<void(int)>& token,
-                   const std::function<void(int done, int total)>& progress);
+                   const std::function<void(int done, int total)>& progress, int slot = 0);
 private:
     bool send(const std::string& line);
     bool line(std::string& out, int waitMs);

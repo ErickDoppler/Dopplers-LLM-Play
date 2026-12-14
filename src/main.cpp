@@ -1,4 +1,5 @@
 // Dopplers LLM Play: starts the web server and shows it in a window (or serves only, with --serve).
+#include "core/schedule.h"
 #include "core/chats.h"
 #include "core/download.h"
 #include "core/engine.h"
@@ -125,6 +126,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             s.failed = e.phase == "failed";
             s.model = sys::fileName(e.model);
             s.webUrl = WebServer::get().webAddress();
+            schedule::latest(s.reports, s.report);
             return s;
         };
         // loading and unloading may take a while: the window must stay responsive
@@ -134,10 +136,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         hooks.firstHide = [&st] { if (st.str("tray_told") == "yes") return false; st.set("tray_told", "yes"); return true; };
         hooks.outputFolder = sys::outputDir();
         hooks.closing = beginClosing;
+        schedule::start();                            // needs the window: it waits for the browser panel
         rc = runWindow(WebServer::get().url(), WebServer::get().origin(), hooks, hidden);
     }
 
     beginClosing();
+    exitStep("stopping the schedules");
+    schedule::stop();
     exitStep("stopping the web server");
     WebServer::get().stop();
     Engine::get().closing();

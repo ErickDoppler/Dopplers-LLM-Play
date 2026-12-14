@@ -7,8 +7,8 @@
 <title>Dopplers LLM Play</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 <style>
-:root{color-scheme:dark;--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#ffc53d;--code:#0e1014;--shade:#000a;--lw:260px;--rw:260px}
-:root[data-theme="light"]{color-scheme:light;--bg:#ffffff;--panel:#f4f5f8;--panel2:#e9ebf1;--line:#d3d7e0;--text:#1c1f26;--dim:#5d6578;--acc:#2f66e0;--ok:#1e8e5a;--bad:#c62828;--warn:#8a5a00;--code:#f0f2f6;--shade:#0006}
+:root,#preview[data-theme="dark"]{color-scheme:dark;--bg:#14161b;--panel:#1b1e25;--panel2:#232732;--line:#2e3340;--text:#e6e8ee;--dim:#8d94a6;--acc:#5b8cff;--ok:#4cc38a;--bad:#ff6b6b;--warn:#ffc53d;--code:#0e1014;--shade:#000a;--lw:260px;--rw:260px}
+:root[data-theme="light"],#preview[data-theme="light"]{color-scheme:light;--bg:#ffffff;--panel:#f4f5f8;--panel2:#e9ebf1;--line:#d3d7e0;--text:#1c1f26;--dim:#5d6578;--acc:#2f66e0;--ok:#1e8e5a;--bad:#c62828;--warn:#8a5a00;--code:#f0f2f6;--shade:#0006}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif;overscroll-behavior:none}
 button,select,textarea,input{font:inherit;color:inherit}
@@ -29,6 +29,12 @@ aside.closed{display:none}
 .grip:hover,.grip.drag{background:#5b8cff55}
 .pad{padding:10px;display:flex;gap:8px}
 #chats{overflow:auto;flex:1;padding:0 8px}
+.pad.find{padding-top:0}
+#find{flex:1;min-width:0}
+.hit{padding:7px 10px;border-radius:8px;cursor:pointer}
+.hit:hover{background:#8881}
+.hit small{display:block;opacity:.65;overflow:hidden;overflow-wrap:anywhere}
+.msg.jumped{outline:2px solid var(--acc);outline-offset:4px;border-radius:8px}
 .item,.group{display:flex;align-items:center;gap:6px;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .item{padding:7px 4px 7px 10px}
 .item span,.group span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -161,7 +167,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #menu button:hover{background:var(--line)}
 #menu .head{padding:4px 12px;color:var(--dim);font-size:12px}
 .note{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);max-width:90vw;overflow-wrap:anywhere;background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:8px 14px;z-index:30}
-#preview{width:var(--pw,44vw);flex:none;display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel);border-left:1px solid var(--line)}
+#preview{width:var(--pw,44vw);flex:none;display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel);color:var(--text);border-left:1px solid var(--line)}
 #browser{width:var(--bw,50vw);flex:none;display:flex;flex-direction:column;min-width:0;position:relative;background:var(--panel);border-left:1px solid var(--line)}
 #browser[hidden]{display:none}
 #bTabs{display:flex;gap:4px;padding:6px 8px 0;overflow-x:auto;flex:none}
@@ -176,16 +182,40 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #bView{flex:1;min-height:0;background:#fff}
 @media (max-width:760px){ #browser{position:fixed;inset:0;width:auto;z-index:8} }
 #preview.full{position:fixed;inset:0;width:auto;z-index:8}
+.chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px}
+.char{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:7px 9px}
+.char span{font-size:11px;color:var(--dim);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.char.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+#charText{white-space:pre-wrap;font-size:12px;background:var(--code);padding:10px;border-radius:8px}
+.who{font-size:12px;color:var(--acc);margin-bottom:2px}
+#hfBtn.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+#hfLine{display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;color:var(--dim);padding:6px 14px;cursor:pointer}
+#hfLine[hidden]{display:none}
+#hfLine.open{color:var(--acc)}
+#hfLine.hearing{color:#3ecf8e}
+#scope{width:240px;height:40px;flex:none;border:1px solid var(--line,#8884);border-radius:8px}
+#text.live{color:var(--dim);font-style:italic}
+.fresh{align-self:stretch;text-align:center;font-size:12px;color:var(--dim);border-top:1px dashed var(--line);padding-top:8px;margin:8px 0}
+#hfLang{flex:none;font-size:12px;cursor:default}
+#hfText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pvGrip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none;z-index:2}
 #preview.drag iframe{pointer-events:none}
+#pvGrip::after{content:"";position:absolute;left:2px;top:50%;width:4px;height:48px;margin-top:-24px;border-radius:2px;background:var(--line)}
+#pvGrip:hover::after,#preview.drag #pvGrip::after{background:var(--acc)}
+#preview.full #pvGrip{display:none}
 #pvHead{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 #pvHead span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px}
 #pvHead button{font-size:13px;padding:3px 9px}
 #pvSource.on{background:var(--acc);border-color:var(--acc);color:#fff}
 #pvBody{flex:1;overflow:auto;background:var(--bg);min-height:0}
+.doc{font-size:calc(15px * var(--pvz,1));max-width:46em;margin:0 auto;padding:14px 18px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.doc h3{margin:0 0 12px}
+.doc h4{margin:18px 0 6px;opacity:.6;font-size:.8em}
+.docs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 #pvBody iframe{border:0;width:100%;height:100%;display:block;background:#fff}
-#pvBody pre{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 Consolas,monospace}
-#pvBody table{border-collapse:collapse;margin:10px;font-size:13px}
+#pvBody pre{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:calc(13px * var(--pvz,1))/1.45 Consolas,monospace}
+#pvBody .pvText{font-size:calc(15px * var(--pvz,1))}
+#pvBody table{border-collapse:collapse;margin:10px;font-size:calc(13px * var(--pvz,1))}
 #pvBody td,#pvBody th{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
 .pvText{padding:12px 18px;overflow-wrap:anywhere}
 pre button.pvOpen{right:68px}
@@ -227,14 +257,22 @@ pre button.pvOpen{right:68px}
 #browser.lifted { padding: 7px; border: 2px solid #ff2b2b; box-shadow: inset 0 0 16px 3px #ff2b2b; }
 #bDanger { display: none; color: #ff2b2b; font-weight: 800; font-size: 18px; text-align: center; padding: 2px 0 6px; letter-spacing: 1px; }
 #browser.lifted #bDanger { display: block; }
+.sched { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.sched span { flex: 1; }
+#mic.on { background: #c62828; color: #fff; border-color: #c62828; }
+/* listening is turned off: the microphone in a red "no" ring */
+#mic{position:relative}
+#mic.deaf::after{content:"";position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;box-sizing:border-box;border:3px solid #e5383b;border-radius:50%;background:linear-gradient(45deg,transparent calc(50% - 1.5px),#e5383b calc(50% - 1.5px) calc(50% + 1.5px),transparent calc(50% + 1.5px));pointer-events:none}
 </style>
 </head>
 <body>
 <div id="app">
  <aside id="left" hidden>
   <div class="pad"><button class="primary" id="new" style="flex:1">+ New chat</button><button id="newGroup" title="New group">&#128193;+</button></div>
+  <div class="pad find"><input id="find" type="search" placeholder="Search chats" autocomplete="off"></div>
   <div id="chats"></div>
-  <div class="pad"><button id="openSetup" style="flex:1" hidden>Settings</button></div>
+  <div class="pad"><button id="charChip" title="Character" hidden></button>
+  <button id="openSetup" style="flex:1" hidden>Settings</button></div>
   <div class="grip" data-side="l"></div>
  </aside>
  <main>
@@ -252,12 +290,15 @@ pre button.pvOpen{right:68px}
    <button id="tRight" title="Tasks and artifacts">&#9783;</button>
   </header>
   <div id="scroll"><div id="msgs"></div></div>
+ <div id="hfLine" hidden><canvas id="scope" width="480" height="80" title="Voice scope: what the microphone hears"></canvas><span id="hfText"></span><select id="hfLang" title="The language you speak. Choosing it makes listening about a second quicker" hidden></select></div>
   <div id="composer"><div id="selbar" hidden><button class="primary" id="selCopy">Copy</button><button id="selFork">Fork to new chat</button><span id="selCount"></span></div><div id="box">
    <div class="att" id="pending"></div>
    <div id="row">
     <button id="attach" title="Attach pictures or text files">+</button>
     <input type="file" id="file" multiple hidden>
     <textarea id="text" rows="1" placeholder="Message, or /image description" title="/image sends your words straight to the picture generator. Options: --portrait --landscape --wide --tall --size 320x320 --seed N. Also: negative prompt: ..., pre prompt: ..."></textarea>
+    <button id="hfBtn" type="button" title="Hands-free: say the name and talk. Click to switch on or off." hidden>&#127911;</button>
+    <button id="mic" type="button" title="Speak your message (Ctrl+M starts and stops, Esc cancels). Right click chooses the microphone and turns listening on or off." hidden>&#127908;</button>
     <select id="effort" title="How long the model thinks before answering">
      <option value="auto">think: auto</option><option value="none">none</option><option value="low">low</option>
      <option value="medium">medium</option><option value="high">high</option><option value="max">max</option>
@@ -290,7 +331,7 @@ pre button.pvOpen{right:68px}
  </aside>
  <section id="preview" hidden>
   <div id="pvGrip"></div>
-  <div id="pvHead"><span id="pvName"></span><button id="pvSource">Source</button><button id="pvReload" title="Run again">&#8635;</button><button id="pvSave">Save</button><button id="pvFull" title="Full screen">&#9974;</button><button id="pvClose" title="Close">&#10005;</button></div>
+  <div id="pvHead"><span id="pvName"></span><button id="pvSource">Source</button><button id="pvSmaller" title="Smaller text">A&#8722;</button><button id="pvLarger" title="Larger text">A+</button><button id="pvTheme" title="Day or night for this panel"></button><button id="pvReload" title="Run again">&#8635;</button><button id="pvSave">Save</button><button id="pvFull" title="Full screen">&#9974;</button><button id="pvClose" title="Close">&#10005;</button></div>
   <div id="pvBody"></div>
  </section>
  <!-- inside #app: the app is its own layer on phones, and the panels must lie above this shade -->
@@ -309,7 +350,7 @@ pre button.pvOpen{right:68px}
 <div class="modal" id="setup" hidden><div class="dlg wide">
  <h2>Settings</h2>
  <div id="tabs">
-  <button data-tab="general">General</button><button data-tab="models">Models</button><button data-tab="imagetab">Images</button><button data-tab="mediatab">Media tools</button><button data-tab="loratab">LoRAs</button><button data-tab="webtab">Web access</button>
+  <button data-tab="general">General</button><button data-tab="chartab">Characters</button><button data-tab="models">Models</button><button data-tab="imagetab">Images</button><button data-tab="mediatab">Media tools</button><button data-tab="loratab">LoRAs</button><button data-tab="webtab">Web access</button>
   <button data-tab="userstab">Users</button><button data-tab="toolstab">Allowed tools</button>
  </div>
 
@@ -419,6 +460,31 @@ pre button.pvOpen{right:68px}
   <div id="loraImageBox"><h4>Built-in image generator</h4><div id="loraImage"></div></div>
  </section>
 
+ <section data-page="chartab">
+  <div class="meta">Who answers you. The Everyday ones have no restrictions; the others follow safety rules. A children's character turns on the children's rules: no files, web, browser or pictures, and every answer is checked before it is shown. The rules are a help, not a guarantee, so stay near your child.</div>
+  <div class="field"><label>Find</label><input id="charFind" placeholder="Name or trait" spellcheck="false"></div>
+  <div class="field"><label>Name</label><input id="charName" maxlength="30" spellcheck="false" title="What you call the chosen character; hands-free talk listens for it"></div>
+  <div class="field"><label>Also answers to</label><input id="charAliases" maxlength="300" spellcheck="false" placeholder="Silverhand, Hey rocker boy, choomba" title="Other words that call the chosen character, separated by commas"></div>
+  <label class="lift"><input type="checkbox" id="hfOn"> Hands-free: the microphone stays on and listens for the name</label>
+  <div class="field"><label>Then listens</label><select id="hfWindow" title="How long you can go on talking without the name"><option value="name">only after the name</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></div>
+  <div class="field"><label>I speak</label><select id="speech_lang" title="Choosing your language makes listening about a second quicker."><option value="auto">Any language (finds it each time)</option><option value="en">English</option><option value="ru">Русский</option><option value="uk">Українська</option><option value="pl">Polski</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option></select></div>
+  <label class="lift"><input type="checkbox" id="noRussian"> Never Russian: no answers or reading aloud in it; speech in Cyrillic is heard as Ukrainian</label>
+  <div class="field"><label>Waits for pause</label><select id="hfPause" title="How long you can be quiet before what you said is sent"><option value="1">Short (1 second)</option><option value="">Normal (2 seconds)</option><option value="3.5">Long (3.5 seconds)</option></select></div>
+  <div class="field"><label>Noise filter</label><select id="hfNoise" title="How loud something must be to count as speech; hum below 150 Hz is always cut off"><option value="low">Low: quiet voice, quiet room</option><option value="">Medium</option><option value="high">High: noisy room</option></select></div>
+  <label class="lift"><input type="checkbox" id="hfOnlyVoice"> <span id="hfOnlyVoiceText">Only a human voice (ignore barking and other noise)</span></label>
+  <label class="lift"><input type="checkbox" id="hfSpeak"> Read answers aloud</label>
+  <div class="field"><label>Voice engine</label><select id="hfEngine" title="What reads the answers"><option value="liltts">Ukrainian with emotions, Windows for English</option><option value="windows">Windows voices only</option></select></div>
+  <div class="field"><label>Voice</label><select id="hfVoice" title="Automatic picks a man's or a woman's voice to suit the character"></select><button type="button" id="hfTry">Hear it</button></div>
+  <div class="field" id="hfMoodRow"><label>Mood</label><select id="hfMood" title="Automatic chooses for each sentence from its words and punctuation"><option value="">Automatic (by the sentence)</option><option>neutral</option><option>happy</option><option>excited</option><option>curious</option><option>surprised</option><option>thoughtful</option><option>sad</option><option>annoyed</option><option>angry</option><option>sarcastic</option><option>whispers</option><option>shouting</option><option>laughing</option></select></div>
+  <div class="meta">Say the name, then your words. While it listens you need no name; after a long task say &ldquo;read it&rdquo; to hear the whole answer, say &ldquo;goodbye&rdquo; to end, &ldquo;stop&rdquo; to stop an answer, &ldquo;new chat&rdquo; or &ldquo;repeat&rdquo;. Speech is read on this PC; nothing is recorded to disk.</div>
+  <label class="lift"><input type="checkbox" id="adult"> 18+: allow adult and naughty talk (off: characters steer clear of anything sexual)</label>
+  <div class="field"><label>Child's age</label><select id="child_age"><option value="2-5">2 to 5</option><option value="6-9">6 to 9</option><option value="10-14">10 to 14</option></select></div>
+  <div id="charProblems" class="err"></div>
+  <div id="charList"></div>
+  <div class="meta">Add or change characters in the text files of DATA\personas. <button type="button" id="charShow">Show what the chosen one is told</button></div>
+  <pre id="charText" hidden></pre>
+ </section>
+
  <section data-page="webtab">
   <div class="field"><label>Who can reach</label><select id="web">
    <option value="off">Off</option><option value="local">Browsers on this PC</option><option value="network">Network and internet</option></select></div>
@@ -456,6 +522,17 @@ pre button.pvOpen{right:68px}
   <label class="lift"><input type="checkbox" id="browser_purchases"> Purchases: buy and pay without asking</label>
   <label class="lift"><input type="checkbox" id="browser_deletes"> Deleting: delete without asking</label>
   <div class="meta">The browser panel has a glowing red frame while any of these is on.</div>
+  <label class="lift"><input type="checkbox" id="browser_schedules"> Scheduled scenarios: run saved scenarios on a timer</label>
+  <div class="meta">A scheduled run asks nothing and stops at any step that would need your permission. Schedule a scenario from its menu in the artifact list. Runs happen while the app is open, the tray is enough.</div>
+  <div id="schedlist"></div>
+  <h4>Local API</h4>
+  <label class="lift"><input type="checkbox" id="apiOn"> Let other programs on this PC use the model (OpenAI-compatible)</label>
+  <div id="apiBox" hidden>
+   <div class="meta">Address: <code id="apiUrl"></code></div>
+   <div class="meta">Key: <code id="apiKey"></code></div>
+   <button id="apiCopy">Copy key</button> <button id="apiNew">New key</button>
+   <div class="meta">A program with this key can talk to the model. It cannot use the assistant's tools, and your chats are not shown to it. Other computers cannot reach this address.</div>
+  </div>
   <h4>Programs</h4>
   <div class="meta">Programs the assistant may use. You allowed each one when it asked.</div>
   <div id="toollist"></div>
@@ -625,6 +702,7 @@ function dropTarget(node, group) {
   };
 }
 function renderList() {
+  if ($("find").value.trim()) return;          // the search results are shown instead
   const key = JSON.stringify([me.name, chatId, state.chats, state.groups]);
   if (key === listKey || !$("menu").hidden) return;
   listKey = key;
@@ -640,6 +718,37 @@ function renderList() {
   const loose = state.chats.filter(c => !c.group);
   if (state.groups && state.groups.length) { const h = el("div", "group"); h.append(el("span", "", "Chats")); dropTarget(h, ""); list.append(h); }
   for (const c of loose) list.append(chatNode(c));
+}
+
+// ---------- search across chats ----------
+let findTimer = 0, findRun = 0, jump = null;
+function findNow() {
+  clearTimeout(findTimer);
+  const text = $("find").value.trim(), run = ++findRun;
+  if (!text) { listKey = ""; renderList(); return; }
+  findTimer = setTimeout(act(async () => {
+    const found = (await post("/api/find", { text })).found;
+    if (run !== findRun) return;
+    const list = $("chats"); list.textContent = "";
+    if (!found.length) list.append(el("div", "meta", "Nothing found."));
+    for (const f of found) {
+      const d = el("div", "hit");
+      d.append(el("div", "", f.title), el("small", "", f.snippet || "the words are spread over this chat"),
+        el("small", "", new Date(f.updated * 1000).toLocaleDateString() + (f.hits > 1 ? " · " + f.hits + " places" : "")));
+      d.onclick = () => { jump = { chat: f.id, message: f.message }; open(f.id); };
+      list.append(d);
+    }
+  }), 250);
+}
+$("find").oninput = findNow;
+$("find").onkeydown = e => { if (e.key === "Escape") { e.stopPropagation(); $("find").value = ""; findNow(); } };
+function jumpNow() {
+  if (!jump || jump.chat !== chatId || !chat || !chat.messages.length) return;
+  const n = [...$("msgs").children].find(x => x.idx === jump.message);
+  jump = null;
+  if (!n) return;
+  following = false; n.scrollIntoView({ block: "center" });
+  n.classList.add("jumped"); setTimeout(() => n.classList.remove("jumped"), 2500);
 }
 
 // ---------- a small, safe markdown: everything is inserted as text ----------
@@ -695,6 +804,7 @@ function attachments(files) {
     }
     else {
       const a = el("a", "chip", name); a.href = url; a.download = name; a.style.color = "inherit"; box.append(a);
+      if (DOCUMENT.test(name)) { const v = el("button", "chip", "Read"); v.onclick = () => openDocument(f, name); box.append(v); }
       if (PREVIEWABLE.test(name)) { const v = el("button", "chip", "Preview"); v.onclick = () => previewFile(f, name); box.append(v); }
       if (me && me.desktop) a.onclick = e => { e.preventDefault(); act(() => post("/api/reveal", { path: f }))(); };
     }
@@ -758,6 +868,16 @@ function partNode(p, message, part) {
   }
   const d = el("details", "step" + (p.ok ? "" : " bad"));
   d.append(el("summary", "", (p.ok ? "✓ " : "✕ ") + p.title));
+  if (p.docs) {                          // documents to open in the reading panel
+    const row = el("div", "docs");
+    for (const x of p.docs) {
+      const name = x.path.split("/").pop(), b = el("button", "chip", "Read " + name + (x.place ? " · " + x.place : ""));
+      b.onclick = () => openDocument(x.path, name, x.place);
+      row.append(b);
+    }
+    d.append(row);
+    if (p.name === "show_document") d.open = true;
+  }
   if (p.shown) d.append(el("div", "", p.shown));
   // the user sees what a search or a page returned
   if (p.ok && (p.name === "web_search" || (p.name === "request_tool" && p.title.startsWith("Search")))) d.open = true;
@@ -766,6 +886,13 @@ function partNode(p, message, part) {
 // ---------- choosing messages: hold one for half a second, tick the ones wanted, then Copy or Fork ----------
 const sel = new Set();
 let selecting = false, selHold = 0, selSwallow = false;
+// after a restart: what is used from here on, and what was left unfinished
+function freshNote(m) {
+  const d = el("div", "fresh");
+  d.append(el("div", "", "New conversation from here \u2014 the messages above are not used unless you say \u201clet\u2019s get back to our previous conversation\u201d."));
+  if (m.unfinished) d.append(el("div", "", "Unfinished from last time: \u201c" + m.unfinished + "\u201d. Say \u201ccontinue\u201d to pick it up."));
+  return d;
+}
 function messageNode(m, index) {
   const d = messageNode0(m, index), c = el("input", "pick");
   c.type = "checkbox"; c.checked = sel.has(index); d.dataset.index = index; d.classList.toggle("sel", c.checked);
@@ -833,6 +960,7 @@ function messageNode0(m, index) {
     if (m.files && m.files.length) d.append(attachments(m.files));
     body.textContent = m.text; d.append(body); return d;
   }
+  if (m.character) d.append(el("div", "who", m.character));
   if (m.thought) { const t = el("details"); t.append(el("summary", "", "Thinking"), el("div", "", m.thought)); d.append(t); }
   if (m.parts && m.parts.length) body.append(...m.parts.map((p, k) => partNode(p, index, k))); else markdown(body, m.text || "");
   d.append(body);
@@ -871,7 +999,8 @@ function renderChat() {
   const summary = () => add("summary " + chat.summary, summaryNode);
   messages.forEach((m, i) => {
     if (chat.summary && i === chat.summaryUpto) summary();
-    add(look + i + JSON.stringify(m), () => messageNode(m, i));
+    if (m.fresh) add("fresh " + i + (m.unfinished || ""), () => freshNote(m));
+    add(look + i + JSON.stringify(m), () => { const n = messageNode(m, i); n.idx = i; return n; });
   });
   if (chat && chat.summary && chat.summaryUpto >= messages.length) summary();
   if (chat && chat.compressError) add("error " + chat.compressError, () => el("div", "err", chat.compressError));
@@ -891,6 +1020,7 @@ function renderChat() {
   }
   while (at) { const next = at.nextSibling; at.remove(); at = next; }    // gone messages and the running answer
   live = null;
+  if (jump) setTimeout(jumpNow, 60);
   if (news || following) toBottom();
 }
 function summaryNode() {
@@ -930,10 +1060,12 @@ function renderLive(task) {
   if (!task) { if (live) { live.root.remove(); live = null; } return; }
   if (!live) {
     const root = el("div", "msg assistant"), det = el("details"), th = el("div"), body = el("div", "body"), question = el("div"), meta = el("div", "meta");
-    det.append(el("summary", "", "Thinking"), th); root.append(det, body, question, meta); $("msgs").append(root);
-    live = { root, det, th, body, question, meta, keys: [], asked: 0 };
+    const who = el("div", "who");
+    det.append(el("summary", "", "Thinking"), th); root.append(who, det, body, question, meta); $("msgs").append(root);
+    live = { root, who, det, th, body, question, meta, keys: [], asked: 0 };
     news = true;
   }
+  live.who.textContent = task.character || ""; live.who.style.display = task.character ? "" : "none";
   live.det.style.display = task.thought ? "" : "none"; live.th.textContent = task.thought;
   // only changed pieces are redrawn, so an opened step stays open
   task.parts.forEach((p, i) => {
@@ -1061,8 +1193,10 @@ function artifactMenu(f, x, y) {
     : [["Download", () => saveFiles([f])]];
   showMenu(x, y, own.concat([
     ["Attach to the message", () => attachFiles([f])],
-    ...(/\.scenario\.json$/i.test(f.name) && me.desktop && state.browser ? [["Play in the browser", async () => { await attachFiles([f]); $("text").value = "Play the attached scenario."; $("text").focus(); }]] : []),
+    ...(/\.scenario\.json$/i.test(f.name) && me.desktop && state.browser ? [["Play in the browser", async () => { await attachFiles([f]); $("text").value = "Play the attached scenario."; $("text").focus(); }], ["Test report", () => scenarioTest(f)],
+      ...(state.setup && state.setup.settings.browser_schedules === "on" ? [["Schedule...", () => scenarioSchedule(f)]] : [])] : []),
     ...(PREVIEWABLE.test(f.name) ? [["Preview", () => previewFile(f.path, f.name)]] : []),
+    ...(DOCUMENT.test(f.name) ? [["Read", () => openDocument(f.path, f.name)]] : []),
     ["Rename...", () => renameFile(f)],
     ["Delete", () => deleteFiles([f])]
   ]), f.name);
@@ -1176,6 +1310,9 @@ function renderWho() {
   $("login").hidden = false;
   $("login").textContent = me.kind === "user" ? "Log out" : "Log in";
   $("openSetup").hidden = !me.desktop;
+  const who = state.character;
+  $("charChip").hidden = !who || (who.id === "default" && !who.adult);
+  if (who) $("charChip").textContent = [who.id === "default" ? "" : who.name, who.adult ? "18+" : ""].filter(Boolean).join(" · ");
   $("power").hidden = !me.desktop;
 }
 function renderState() {
@@ -1277,12 +1414,13 @@ function renderDownloads() {
   for (const b of $("cardTabs").children) b.classList.toggle("on", +b.dataset.card === card);
   $("cardNote").textContent = "This PC: " + (s.devices.length ? s.devices.map(d => d.name + ", " + Math.round(d.mb / 1024) + " GB").join(", ") : "no NVIDIA card found yet") +
     "; " + s.ramGB.toFixed(0) + " GB of memory; " + s.diskFreeGB.toFixed(0) + " GB free on this disk.";
-  if (redraw(box, [card, s.settings.image_internal, s.packs.map(p => p.id + p.installed)])) {
+  const english = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith("en")).length : 0;
+  if (redraw(box, [card, s.settings.image_internal, s.packs.map(p => p.id + p.installed), english > 0])) {
     more.textContent = "";
     for (const p of s.packs) {
       if (unused(s, p)) continue;
       const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id;
-      c.checked = !p.installed && inSet(s, p); c.disabled = p.installed;
+      c.checked = p.installed || inSet(s, p); c.disabled = p.installed;      // what is there shows as ticked
       const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : ""));
       t.append(el("small", "", p.note)); row.append(c, t); (inSet(s, p) ? box : more).append(row);
       c.onchange = () => {        // what the choice cannot work without is ticked with it
@@ -1290,6 +1428,13 @@ function renderDownloads() {
         downloadTotal();
       };
     }
+    // spoken English comes with Windows: it is listed with the rest, with nothing to download
+    const note = (where, ticked, title, small) => { const row = el("label", "pack"), c = el("input"), t = el("div", "", title);
+      c.type = "checkbox"; c.checked = ticked; c.disabled = true; t.append(el("small", "", small)); row.append(c, t); where.append(row); };
+    note(box, english > 0, "Spoken answers: English voice — built into Windows" + (english ? " ✓ installed" : " (none found)"),
+      english ? "Nothing to download." : "Add one in Windows Settings > Time & language > Speech.");
+    note(more, false, "Spoken answers in other languages — from Windows",
+      "Our voice engine speaks Ukrainian only. For other languages add a voice in Windows Settings > Time & language > Speech. Listening already understands them.");
   }
   downloadTotal();
   const d = s.download, db = $("dlbox"); db.textContent = "";
@@ -1321,6 +1466,10 @@ function renderSetup() {
   for (const id of PLAIN) show(id, s.settings[id]);
   show("browser_use", s.settings.browser);
   for (const id of Object.keys(LIFT)) $(id).checked = s.settings[id] === "on";
+  $("browser_schedules").checked = s.settings.browser_schedules === "on";
+  $("apiOn").checked = s.settings.api === "on"; $("apiBox").hidden = s.settings.api !== "on";
+  $("apiUrl").textContent = s.settings.api_url; $("apiKey").textContent = s.settings.api_key;
+  renderSchedules();
   $("version").textContent = "Dopplers LLM Play " + s.version;
   show("model", s.settings.model || s.model); show("visionFile", s.settings.vision);
   const list = $("modelList");
@@ -1441,6 +1590,7 @@ function bPlace() {
 setInterval(bPlace, 150);
 function bShow(on) { bOpen = on; $("browser").hidden = !on; bPlace(); }
 function renderBrowser() {
+  $("mic").hidden = !me || me.kind === "guest";
   const b = me && me.desktop && me.kind !== "guest" ? state.browser : null;
   $("tBrowser").hidden = !b;
   const set = state.setup && state.setup.settings;
@@ -1499,6 +1649,7 @@ function setTheme(t) {
   if (t === "light") document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
   store.set("theme", t);
   $("theme").textContent = t === "light" ? "☾" : "☀";
+  if (!$("preview").hidden) pvLook();
   $("theme").title = t === "light" ? "Switch to night mode" : "Switch to day mode";
   $("themeSel").value = t;
   if (me && me.desktop) post("/api/theme", { dark: t !== "light" }).catch(() => {});     // the window's title bar follows
@@ -1615,6 +1766,100 @@ $("text").onkeydown = e => {
 };
 $("text").onpaste = e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); upload(f); } };
 $("attach").onclick = () => $("file").click();
+
+// voice input: recorded here, turned into text by the app, put into the message box for the user to check and send
+let micRec = null, micBusy = false, micDrop = false, micTimer = null, micAuto = false, micHears = null;    // micAuto: it ended by itself
+function micLook() {
+  const b = $("mic");
+  b.classList.toggle("on", !!micRec); b.disabled = micBusy;
+  b.innerHTML = micRec ? "&#9632;" : micBusy ? "&#8230;" : "&#127908;";
+}
+async function wavOf(blob) {                                  // 16 kHz mono, as the speech engine takes it
+  const ctx = new AudioContext();
+  const heard = await ctx.decodeAudioData(await blob.arrayBuffer());
+  ctx.close();
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(heard.duration * 16000)), 16000);
+  const src = off.createBufferSource(); src.buffer = heard; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const tag = (at, s) => { for (let i = 0; i < 4; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+  tag(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); tag(8, "WAVE"); tag(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return v.buffer;
+}
+// the input chosen with a right click; the system's default when none is, or when that one is gone
+async function micOpen() {
+  const id = store.get("mic");
+  if (id) try { return await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id } } }); } catch (e) { if (e.name === "NotAllowedError") throw e; }
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+async function micSources(x, y) {
+  let all;
+  try {
+    all = await navigator.mediaDevices.enumerateDevices();
+    if (!all.some(d => d.kind === "audioinput" && d.label)) {     // names are told only after the microphone was opened once
+      (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop());
+      all = await navigator.mediaDevices.enumerateDevices();
+    }
+  } catch (e) { return tell("The microphones cannot be listed: " + e.message); }
+  const inputs = all.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
+  if (!inputs.length) return tell("No microphone was found.");
+  const chosen = inputs.some(d => d.deviceId === store.get("mic")) ? store.get("mic") : "";
+  const entry = (id, name) => [(id === chosen ? "✓ " : "") + name, () => store.set("mic", id)];
+  showMenu(x, y, [[micRec || hfOn() ? "Turn off listening" : "Turn on listening (hands-free)",
+    () => { if (micRec) { micStop(false); if (hfOn()) hfSet(false); } else hfSet(!hfOn()); }], entry("", "System default"), ...inputs.map((d, i) => entry(d.deviceId, d.label || "Microphone " + (i + 1)))], "Microphone");
+}
+$("mic").oncontextmenu = e => { e.preventDefault(); micSources(e.clientX, e.clientY); };
+function micStop(drop) { if (micRec) { micDrop = drop; micRec.stop(); } }
+async function micToggle() {
+  if (micBusy) return;
+  if (micRec) return micStop(false);
+  if (!state || !state.voice) return tell("Voice input needs two downloads: Settings > Models > Downloads.");
+  let stream;
+  try { stream = await micOpen(); }
+  catch (e) { return tell("The microphone cannot be used: " + e.message); }
+  const parts = [], rec = new MediaRecorder(stream);
+  rec.ondataavailable = e => parts.push(e.data);
+  const seen = new AudioContext(), draft = $("text").value.trim() || pending.length;
+  let unlive = () => {};
+  rec.onstop = async () => {
+    clearTimeout(micTimer);
+    stream.getTracks().forEach(t => t.stop());
+    micRec = null;
+    unlive(); scopeOff(); seen.close();
+    if (hf) scopeOn(hf.ctx, humFilter(hf.ctx, hf.ctx.createMediaStreamSource(hf.stream)));
+    hfLook();
+    if (micDrop) return micLook();
+    micBusy = true; micLook();
+    try {
+      const wav = await wavOf(new Blob(parts));
+      // words already shown while recording came from a voice: they are not judged a second time and thrown away
+      const yes = !!(micHears && micHears.words) || await hfIsVoice([Float32Array.from(new Int16Array(wav, 44), v => v / 32768)], 16000);
+      const r = yes ? await post("/api/voice", wav, true) : { text: "" };
+      // nothing but noise: the box stays as it is, without a word about it
+      if (r.text && !hfNoise(r.text.replace(/[\[(][^\])]*[\])]|\*[^*]*\*/g, " "))) {
+        const t = $("text"), at = t.selectionStart ?? t.value.length, before = t.value.slice(0, at), after = t.value.slice(t.selectionEnd ?? at);
+        const add = (before && !/\s$/.test(before) ? " " : "") + r.text;
+        t.value = before + add + after; t.selectionStart = t.selectionEnd = before.length + add.length;
+        grow(); t.focus();
+        // said and then quiet: it is sent, unless something was already waiting to be sent or an answer is running
+        if (micAuto && !draft && !hfAnswering()) send();
+      }
+    } catch (e) { await tell(e.message); }
+    micBusy = false; micLook();
+  };
+  micDrop = false; micAuto = false; micRec = rec; rec.start(); micLook(); vadStart();
+  const heardBy = humFilter(seen, seen.createMediaStreamSource(stream));
+  scopeOn(seen, heardBy); unlive = liveRecording(seen, heardBy); hfLook();
+  micTimer = setTimeout(() => micStop(false), 300000);
+}
+$("mic").onclick = micToggle;
+addEventListener("keydown", e => {
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyM" && !$("mic").hidden) { e.preventDefault(); micToggle(); }
+  else if (e.key === "Escape" && micRec) micStop(true);
+});
 $("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
 document.ondragover = e => e.preventDefault();
 document.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length) upload([...e.dataTransfer.files]); };
@@ -1640,12 +1885,648 @@ for (const b of $("cardTabs").children) b.onclick = () => { store.set("card", b.
 $("welcomeClose").onclick = closeWelcome;
 $("dlCancel").onclick = act(() => post("/api/download/cancel"));
 function tab(name) {
+  if (name === "chartab") loadCharacters();
   if (![...$("tabs").children].some(b => b.dataset.tab === name)) name = "general";
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === name);
   for (const s of document.querySelectorAll("#setup section")) s.hidden = s.dataset.page !== name;
   store.set("tab", name);
 }
 for (const b of $("tabs").children) b.onclick = () => tab(b.dataset.tab);
+// ---------- hands-free talk: the microphone listens for the name ----------
+let hfNoteUntil = 0, hfWas = { busy: false, chat: "" };
+function hfTell(note) { hfNote = note; hfNoteUntil = performance.now() + 7000; }
+let hf = null, hfStarting = false, hfUntil = 0, hfWaiting = null, hfSpeaking = false, hfNote = "", hfLast = "", hfFull = "", hfWork = 0, hfChain = Promise.resolve();
+const hfOn = () => store.get("hf") === "on";
+const hfSeconds = () => store.get("hf:window") === "name" ? 8 : +store.get("hf:window") || 60;
+const hfName = () => (state && state.character && state.character.called) || "Nova";
+const hfNames = () => [hfName(), ...String((state && state.character && state.character.aliases) || "").split(",")].map(x => x.trim()).filter(Boolean);
+const hfAnswering = () => !!(state && state.tasks && state.tasks.some(x => x.chat === chatId));
+// ---------- the words as they are recognised, in the message box ----------
+let liveBase = null, liveWrote = "";
+// the quick reader sometimes writes a short sentence two or three times over: the repeats are dropped
+const hfOnce = text => { const out = []; for (const one of text.split(/(?<=[.!?…])\s+/)) { const last = out[out.length - 1];
+  if (!last || one.length < 12 || hfDistance(hfSame(last), hfSame(one)) > 2) out.push(one); } return out.join(" "); };
+// what the reader writes for a sound that was not talk ("Applause", "*barking*"): nothing was said then
+const hfSoundWords = /^((a |the )?(dogs? )?(applause|applauding|clapping|cheering|music|laughter|laughs|barks?|barking|woof( woof)*|noise|silence|blank audio|coughs?|coughing|sighs?)( playing)?|оплески|аплодисменти|аплодисменты|музика|музыка|сміх|смех|гавкіт|лай( собаки)?)$/;
+const hfNoise = text => { const said = text.split(/[.!?…♪]+/).map(s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()).filter(Boolean);
+  return said.every(s => hfSoundWords.test(s)); };
+const liveClean = text => { const t = hfOnce(text.replace(/[\[(][^\])]*[\])]|\*[^*]*\*/g, " ").replace(/\s+/g, " ").trim()); return hfNoise(t) ? "" : t; };
+function liveShow(words) {
+  const t = $("text");
+  if (!words) return;
+  if (liveBase === null) liveBase = t.value;
+  else if (t.value !== liveWrote) return;               // the user is typing: theirs stays
+  liveWrote = (liveBase ? liveBase.replace(/\s*$/, " ") : "") + words;
+  t.value = liveWrote; t.classList.add("live"); grow(); t.scrollTop = t.scrollHeight;
+}
+function liveClear() {
+  const t = $("text");
+  if (liveBase !== null && t.value === liveWrote) { t.value = liveBase; grow(); }
+  liveBase = null; t.classList.remove("live");
+}
+const liveRead = (chunks, rate) => post("/api/voice?live=1", hfWav(chunks, rate), true).then(r => liveClean(r.text || "")).catch(() => null);
+// while the microphone button records: what is said is shown as it goes; the whole recording is read again at the end
+function liveRecording(ctx, source) {
+  const node = ctx.createScriptProcessor(4096, 1, 1), me_ = { chunks: [], from: 0, done: "", at: 0, busy: false, quiet: 0, loud: false, on: true,
+    ctx, words: "", floor: 0.01, heard: 0, silent: 0, total: 0 };
+  micHears = me_;
+  source.connect(node); node.connect(ctx.destination);
+  node.onaudioprocess = x => {
+    const data = new Float32Array(x.inputBuffer.getChannelData(0)), each = data.length / ctx.sampleRate;
+    let sum = 0; for (const v of data) sum += v * v;
+    me_.chunks.push(data);
+    if (!me_.on) return;
+    const level = Math.sqrt(sum / data.length);
+    if (level < me_.floor) me_.floor = level; else if (!me_.heard) me_.floor = me_.floor * 0.995 + level * 0.005;
+    const voice = hfVoiceNow(me_, data), room = hfRoom(me_, level);
+    const talk = level > Math.max(hfGate(), hfVadWanted() ? room * (me_.heard ? 1.15 : 1.35) : me_.floor * 3) && voice > (me_.heard ? 0.35 : 0.5);
+    me_.total += each; me_.run = talk ? (me_.run || 0) + each : 0;
+    if (talk && (me_.run >= 0.2 || !hfVadWanted())) { me_.heard += each; me_.silent = 0; } else me_.silent += each;
+    if (me_.heard > 0.3 && me_.silent > hfPause(me_.words) && !me_.run) { me_.on = false; micAuto = true; micStop(false); return; }
+    if (me_.heard <= 0.3 && me_.total > 30) { me_.on = false; micStop(true); return; }     // nobody spoke
+    if (Math.sqrt(sum / data.length) > 0.01) { me_.quiet = 0; me_.loud = true; } else me_.quiet += each;
+    const long = (me_.chunks.length - me_.from) * each;
+    if (me_.busy || !me_.loud || (me_.chunks.length - me_.at) * each < 0.8) return;
+    const end = me_.chunks.length, finish = long > 9 || (long > 4 && me_.quiet > 0.3);     // a finished stretch is not read again
+    me_.busy = true; me_.at = end;
+    const part = me_.chunks.slice(me_.from, end);
+    hfIsVoice(part, ctx.sampleRate).then(yes => yes ? liveRead(part, ctx.sampleRate) : "").then(words => {
+      me_.busy = false;
+      if (!me_.on || words === null) return;
+      const all = (me_.done + " " + words).trim();
+      me_.words = all;
+      if (finish) { me_.done = all; me_.from = end; me_.loud = false; }
+      liveShow(all);
+    });
+  };
+  return () => { me_.on = false; node.onaudioprocess = null; liveClear(); };
+}
+// ---------- hum filter: low rumble and mains hum are cut off before anything listens ----------
+function humFilter(ctx, source) {
+  let from = source;
+  for (let i = 0; i < 2; i++) { const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 150; f.Q.value = 0.7; from.connect(f); from = f; }
+  return from;
+}
+const hfGate = () => ({ low: 0.008, high: 0.035 }[store.get("hf:noise")] || 0.018);        // quieter than this is never speech
+// ---------- voice scope: what the microphone hears, while it is meant to be listening ----------
+let scope = null;
+function scopeOn(ctx, source) {
+  scopeOff();
+  const an = ctx.createAnalyser(); an.fftSize = 2048; source.connect(an);
+  const me_ = scope = { an, data: new Float32Array(an.fftSize), bars: [], at: 0, told: 0, since: performance.now(), signal: performance.now(), peak: 0 };
+  const draw = now => {
+    if (scope !== me_) return;
+    requestAnimationFrame(draw);
+    if (now - me_.at < 33) return;
+    me_.at = now;
+    an.getFloatTimeDomainData(me_.data);
+    let sum = 0; for (const v of me_.data) sum += v * v;
+    const level = Math.sqrt(sum / me_.data.length);
+    if (level > 0.0008) me_.signal = performance.now();
+    me_.bars.push(hearsVoice() ? level : 0); if (me_.bars.length > 96) me_.bars.shift();      // no voice: nothing to show
+    scopeDraw();
+    if (now - me_.told > 120) { me_.told = now; hfLook(); }
+  };
+  requestAnimationFrame(draw);
+}
+const scopeOff = () => { scope = null; };
+const scopeSilent = () => !!scope && performance.now() - scope.signal > 3000;
+// a voice right now, as the listening itself judges it (not just any sound)
+const hearsVoice = () => micRec ? !!micHears && micHears.heard > 0 && micHears.silent < 0.5 : !!hf && hf.speech.length > 0 && hf.quiet < 0.5;
+function scopeDraw() {                              // green where a voice was heard, a flat grey line everywhere else
+  const c = $("scope"), g = c.getContext("2d"), w = c.width, h = c.height, mid = h / 2;
+  const tall = v => Math.min(mid - 3, Math.sqrt(v) * mid * 2.2);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = "#8a8f98"; g.fillRect(0, mid - 1, w, 2);
+  g.fillStyle = "#3ecf8e";
+  const step = w / 96;
+  scope.bars.forEach((v, i) => { if (v) { const t = Math.max(2, tall(v)); g.fillRect(w - (scope.bars.length - i) * step, mid - t, step - 2, t * 2); } });
+}
+// two soft rising notes when it starts to listen, two falling ones when it stops, each with a faint echo
+function hfTone(notes) {
+  if (!hf) return;
+  const ctx = hf.ctx, out = ctx.createGain(), echo = ctx.createDelay(), back = ctx.createGain();
+  echo.delayTime.value = 0.09; back.gain.value = 0.3;
+  out.connect(ctx.destination); out.connect(echo); echo.connect(back); back.connect(echo); back.connect(ctx.destination);
+  let at = ctx.currentTime + 0.02;
+  for (const [from, to] of notes) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + 0.13);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.11, at + 0.025); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+    o.connect(g); g.connect(out); o.start(at); o.stop(at + 0.26);
+    at += 0.11;
+  }
+  hf.deafUntil = performance.now() + 450;           // it does not listen to itself
+}
+function hfOpen() { if (!hfUntil) hfTone([[660, 990], [990, 1480]]); hfUntil = Date.now() + hfSeconds() * 1000; }
+function hfClose() { if (hfUntil) hfTone([[988, 740], [740, 440]]); hfUntil = 0; }
+function hfWav(chunks, rate) {                      // what was heard, as 16 kHz mono
+  const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+  let p = 0; for (const c of chunks) { all.set(c, p); p += c.length; }
+  const step = rate / 16000, n = Math.floor(all.length / step), v = new DataView(new ArrayBuffer(44 + n * 2));
+  const tag = (at, t) => { for (let i = 0; i < 4; i++) v.setUint8(at + i, t.charCodeAt(i)); };
+  tag(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); tag(8, "WAVE"); tag(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  tag(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * step), b = Math.max(a + 1, Math.floor((i + 1) * step));
+    let s = 0; for (let k = a; k < b; k++) s += all[k] || 0;
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s / (b - a))) * 32767, true);
+  }
+  return new Blob([v.buffer], { type: "audio/wav" });
+}
+// how long a quiet ends what is being said; longer when the words so far plainly are not finished
+function hfPause(words) {
+  const pause = +store.get("hf:pause") || 2;
+  const open = /([,:;\-–—]|…|\.\.\.)\s*$|(^|\s)(and|but|or|so|because|that|to|the|a|with|if|then|і|й|та|але|або|щоб|що|бо|якщо|и|а|но|или|чтобы|что|если)[.]?\s*$/i.test(words || "");
+  return open ? pause + 1.5 : pause;
+}
+// ---------- is it a voice at all: the speech detector judges every piece of sound ----------
+let vadWorker = null, vadFailed = false, vadAsked = 0, vadFor = null, vadOwedSince = 0;   // vadOwedSince: asked, not answered yet
+const vadWaiting = new Map();
+const hfVadWanted = () => !!(state && state.vad) && store.get("hf:onlyvoice") !== "off" && !vadFailed;
+function vadStart() {
+  if (vadWorker || !hfVadWanted()) return;
+  vadWorker = new Worker("/tts/vad.js");
+  vadWorker.onmessage = e => {
+    if (e.data.judged) { const done = vadWaiting.get(e.data.judged); vadWaiting.delete(e.data.judged); if (done) done(e.data.seconds); return; }
+    if (e.data.error) { vadFailed = true; hfTell("The speech detector failed: " + e.data.error); return; }
+    vadOwedSince = 0;
+    if (vadFor && e.data.speech !== undefined) { if (e.data.speech >= 0) vadFor.voice = e.data.speech; vadFor.voiceAt = performance.now(); }
+  };
+  vadWorker.onerror = () => { vadFailed = true; };
+}
+// how sure it is, or 1 when there is no detector (or it has stopped answering): loudness alone decides then
+function hfVoiceNow(e, data) {
+  if (!hfVadWanted()) return 1;
+  vadStart();
+  vadFor = e;
+  const now = performance.now(), copy = new Float32Array(data);
+  vadWorker.postMessage({ data: copy, rate: e.ctx.sampleRate }, [copy.buffer]);
+  if (!vadOwedSince) vadOwedSince = now;
+  if (now - vadOwedSince > 4000) return 1;            // asked for seconds and nothing came back
+  // an answer from before a gap in the listening says nothing about this sound
+  return now - (e.voiceAt || 0) < 600 ? e.voice || 0 : 0;
+}
+// how loud the room itself is: the quietest tenth of the last five seconds, so a vacuum cleaner counts as the room
+function hfRoom(e, level) {
+  (e.recent || (e.recent = [])).push(level); if (e.recent.length > 60) e.recent.shift();
+  return [...e.recent].sort((a, b) => a - b)[Math.floor(e.recent.length / 10)];
+}
+// whether a finished stretch has a voice in it at all; yes when there is no detector or it does not answer
+function hfIsVoice(chunks, rate) {
+  if (!hfVadWanted()) return Promise.resolve(true);
+  vadStart();
+  const data = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+  let p = 0; for (const c of chunks) { data.set(c, p); p += c.length; }
+  const id = ++vadAsked;
+  return new Promise(done => {
+    vadWaiting.set(id, seconds => done(seconds >= 0.1));       // a short "yes" is about 0.3
+    setTimeout(() => { if (vadWaiting.delete(id)) done(true); }, 5000);
+    vadWorker.postMessage({ judge: id, data, rate }, [data.buffer]);
+  });
+}
+// cuts the microphone's sound into stretches of speech
+function hfFrame(data) {
+  const e = hf; if (!e) return;
+  const sounding = hfSounding();
+  if (sounding) e.deafUntil = Math.max(e.deafUntil, performance.now() + 900);     // the sound still hangs in the room
+  if (performance.now() < e.deafUntil || micRec) { if (e.speech.length) liveClear(); e.speech = []; e.pre = []; e.voiced = 0; return; }
+  let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+  const level = Math.sqrt(sum / data.length), length = data.length / e.ctx.sampleRate;
+  // the room's own noise; it is not learned from the talk itself, or a long sentence would raise the bar over its own quiet words
+  if (level < e.floor) e.floor = level; else if (!e.speech.length) e.floor = e.floor * 0.995 + level * 0.005;
+  const voice = hfVoiceNow(e, data);                  // judged a moment behind: the 0.4 s kept from before covers it
+  const room = hfRoom(e, level);
+  // with the detector: a voice that stands out of the room; without it, loudness has to tell them apart alone
+  const loud = level > (hfVadWanted() ? Math.max(hfGate(), room * (e.speech.length ? 1.15 / 0.7 : 1.35)) : Math.max(hfGate(), e.floor * 3))
+    * (e.speech.length ? 0.7 : 1)                                                          // once talking, softer sounds still count
+    && voice > (e.speech.length ? 0.35 : 0.5);                                             // and only a voice does
+  e.run = loud ? (e.run || 0) + length : 0;                                                // a single bark is shorter than a word
+  const piece = new Float32Array(data);
+  if (!e.speech.length) {
+    e.pre.push(piece); if (e.pre.length * length > 0.4) e.pre.shift();
+    if (loud) { e.power = level * level * length; e.speech = e.pre; e.pre = []; e.voiced = length; e.quiet = 0; e.length = e.speech.length * length; e.utter = (e.utter || 0) + 1; e.part = null; e.partAt = 0; e.words = ""; }
+    return;
+  }
+  e.speech.push(piece); e.length += length;
+  if (loud) { e.voiced += length; e.power += level * level * length; }
+  if (loud && (e.run >= 0.2 || !hfVadWanted())) e.quiet = 0; else e.quiet += length;
+  // the words so far: every second or so while talking, and once more as soon as it goes quiet
+  const busy = hfAnswering();
+  const pause = hfPause(e.words);
+  if (!busy && !e.partBusy && !hfWork && e.voiced > 0.4 && e.length < 9.5 && e.quiet <= pause &&
+      ((e.quiet < 0.1 && e.length - e.partAt > 0.8) || (e.quiet > 0.15 && (!e.part || e.part.voiced < e.voiced - 0.01)))) {
+    const id = e.utter;
+    e.partBusy = true; e.partAt = e.length;
+    e.part = { voiced: e.voiced, read: liveRead(e.speech.slice(), e.ctx.sampleRate) };
+    e.part.read.then(words => { e.partBusy = false; if (words && hf === e && e.utter === id && e.speech.length) { e.words = words; liveShow(words); } });
+  }
+  if ((e.quiet > pause && !e.run) || e.length > 60) {           // never in the middle of a word just begun
+    const tail = Math.max(0, Math.floor((e.quiet - 0.4) / length));      // the long quiet at the end is not given to the reader
+    const chunks = tail ? e.speech.slice(0, -tail) : e.speech, voiced = e.voiced, loudness = Math.sqrt(e.power / Math.max(voiced, 0.01));
+    const whole = e.part && e.part.voiced >= voiced - 0.01 ? e.part.read : null;     // already read to the end
+    e.speech = []; e.voiced = 0;
+    if (busy && voiced > 2.5) { liveClear(); hfTell("Still answering, so that was not taken. Say “stop” to stop it."); }
+    if (voiced > 0.3 && hfWork < 3 && !(busy && voiced > 2.5)) {
+      hfWork++;
+      e.readingFrom = performance.now();
+      hfLook();
+      const open = !!hfUntil, rate = e.ctx.sampleRate;           // what counts is when the words were said
+      hfChain = hfChain.then(async () => {
+        try {
+          if (!await hfIsVoice(chunks, rate)) {
+            // words already seen in the box are never taken away again: they stay there, not sent
+            if (e.words && hf === e) { liveShow(e.words); liveBase = null; $("text").classList.remove("live"); hfTell("Not sent, it did not sound like a voice: press Enter to send it"); }
+            else liveClear();
+            hfWork--; return;
+          }
+          let text = whole ? await whole : null;
+          if (text === null) text = (await post("/api/voice?live=1", hfWav(chunks, rate), true)).text || "";
+          if (hf !== e) return;
+          liveShow(liveClean(text)); liveClear();
+          await hfHeard(text, open, loudness);
+        }
+        catch (x) { liveClear(); hfTell(x.message); }
+        hfWork--;
+      });
+    }
+  }
+}
+const hfLatin = { а: "a", б: "b", в: "v", г: "g", ґ: "g", д: "d", е: "e", ё: "e", є: "e", ж: "zh", з: "z", и: "i", і: "i", ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sh", ы: "i", э: "e", ю: "yu", я: "ya", ь: "", ъ: "" };
+const hfPlain = s => s.toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const hfSame = s => hfPlain(s).replace(/ /g, "").replace(/[а-яіїєґ]/g, c => hfLatin[c] ?? c);        // a name said in Russian is written in Russian
+function hfDistance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { let last = row[0]; row[0] = i;
+    for (let j = 1; j <= b.length; j++) { const keep = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, last + (a[i - 1] === b[j - 1] ? 0 : 1)); last = keep; } }
+  return row[b.length];
+}
+// where the name stands in the sentence, near its start or at its end; close spellings count
+function hfFind(text, name) {
+  const words = [...text.matchAll(/[\p{L}\p{N}']+/gu)], size = hfPlain(name).split(" ").length, target = hfSame(name);
+  if (!target) return null;
+  const allow = target.length >= 7 ? 2 : target.length >= 4 ? 1 : 0;
+  for (let i = 0; i + size <= words.length; i++) {
+    if (i > 3 && i + size < words.length - 1) continue;
+    const got = hfSame(words.slice(i, i + size).map(w => w[0]).join(" "));
+    if (got[0] === target[0] && hfDistance(got, target) <= allow) return { start: words[i].index, end: words[i + size - 1].index + words[i + size - 1][0].length };
+  }
+  return null;
+}
+// the first of the words that call it; the longest one where two begin together ("Hey rocker boy" before "rocker")
+function hfCalled(text) {
+  let best = null;
+  for (const name of hfNames()) {
+    const at = hfFind(text, name);
+    if (at && (!best || at.start < best.start || (at.start === best.start && at.end > best.end))) best = Object.assign(at, { name });
+  }
+  return best;
+}
+async function hfHeard(text, wasOpen, loudness) {
+  text = liveClean(text);                              // "(music)", "[noise]"
+  if (hfIsEcho(text)) { liveClear(); hfTell("Ignored my own voice"); return; }
+  const open = wasOpen || !!hfUntil, at = hfCalled(text);
+  if (!at && !open) { if (text) hfTell("Heard “" + text.slice(0, 60) + "” — say “" + hfName() + "” first"); return; }     // not for us: shown a moment, then forgotten
+  let said = text;
+  if (at) {
+    // the name is taken out where it is used to call: at the start, or set off by a comma; "I saw a dude" stays whole
+    const lead = text.slice(0, at.start), before = lead.replace(/^\s*(hey|hi|ok|okay|hello|so|эй|привет|слушай|привіт|гей)[\s,.!]*/i, "");
+    if (!before.trim() || /[,.!?;:]\s*$/.test(lead)) said = (before + " " + text.slice(at.end)).replace(/^[\s,.!?:;-]+/, "").replace(/\s+([,.!?])/g, "$1").trim();
+  }
+  const plain = hfPlain(said).replace(/^(.+?)( \1)+$/, "$1");             // "Goodbye. Goodbye."
+  if (/^(you|thank you|thanks|thanks for watching|bye bye|продолжение следует|субтитры.*)?$/.test(plain) && !at) return;   // what the reader hears in noise
+  if (at && hfSame(said).replace(new RegExp(hfSame(at.name), "g"), "") === "") said = "";   // "Nova, Nova"
+  hfOpen(); hfTell(said ? "Heard: " + said : "");
+  if (!plain) return;
+  if (/^(stop|стоп|стій|хватит|тихо|enough|be quiet)$/.test(plain)) { if (hfAnswering()) await post("/api/stop", { chat: chatId }); hfWaiting = null; return; }
+  if (/^(goodbye|good bye|bye|that s all|that is all|thank you that s all|stop listening|пока|до свидания|это все|все спасибо|до побачення|бувай|це все)$/.test(plain)) { hfClose(); hfNote = ""; return; }
+  if (hfAnswering()) { hfTell("Still answering. Say “stop” to stop it."); return; }
+  if (/^(new chat|новый чат|новий чат)$/.test(plain)) { newChat(); return; }
+  if (/^(repeat|repeat that|say that again|say again|повтори|повтори это|повтори це)$/.test(plain)) { if (hfLast) hfSay(hfLast, true); return; }
+  if (/^(read it|read it all|read it to me|read the answer|прочитай|прочитай это|прочитай це)$/.test(plain)) { if (hfFull) hfSay(hfLast = hfFull, true); return; }
+  const effort = $("effort").value;
+  hfWaiting = { chat: chatId, count: chat ? chat.messages.length : 0 };
+  await post("/api/send", { chat: chatId, text: said, files: [], reasoning: effort === "auto" ? "low" : effort, voice: true });
+  if (store.get("hf:window") === "name") hfUntil = 0;                  // the next one needs the name again
+  poll();
+}
+// after a task (something was done with a tool) a long report is not read out: only that it is done
+function hfSummary(m) {
+  const text = m.text || "", steps = (m.parts || []).filter(p => p.type === "tool");
+  if (m.note === "stopped") return "";                         // stopped: nothing is read out
+  if (!steps.length) return text;
+  const plain = text.replace(/```[\s\S]*?```/g, ". ").replace(/https?:\/\/\S+/g, "");
+  const long = /```/.test(text) || plain.split(/(?<=[.!?…])\s+|\n+/).filter(x => /\p{L}/u.test(x)).length > 2;
+  if (!long && text.trim()) return text;
+  const she = !!(state && state.character && state.character.voice === "female"), failed = !steps[steps.length - 1].ok;
+  const lang = hfLangOf(plain);
+  return {
+    en: failed ? "I have finished, but not everything worked. Please check the chat for details." : "I did what you asked me to do. Please check the chat for detailed info.",
+    uk: failed ? "Я " + (she ? "закінчила" : "закінчив") + ", але не все вийшло. Подробиці в чаті." : "Я " + (she ? "зробила" : "зробив") + " те, що ти просив. Подробиці дивись у чаті.",
+    ru: failed ? "Я " + (she ? "закончила" : "закончил") + ", но не всё получилось. Подробности в чате." : "Я " + (she ? "сделала" : "сделал") + " то, что ты просил. Подробности смотри в чате.",
+  }[lang];
+}
+const hfNoRussian = () => !(state && state.setup && state.setup.settings && state.setup.settings.no_russian === "off");
+// the language of a text to be read out. With "never Russian" Cyrillic is Ukrainian: a short Ukrainian sentence
+// often has none of the letters that would tell the two apart
+const hfLangOf = text => /[іїєґ]/i.test(text) ? "uk" : /[а-яё]/i.test(text)
+  ? (hfNoRussian() ? "uk" : "ru") : "en";
+// ---------- it must not take its own voice for the user's ----------
+let hfUtter = null, hfSaid = "", hfSaidAt = 0, hfGuard = null;
+// something of ours is sounding: the answer being read, or a recording being played in the chat
+const hfSounding = () => hfSpeaking || !!(window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) ||
+  [...document.querySelectorAll("audio,video")].some(m => !m.paused && !m.muted && m.volume > 0);
+// words heard shortly after reading aloud that are the words just read: an echo from the speakers
+function hfIsEcho(text) {
+  if (!hfSaid || performance.now() - hfSaidAt > 20000) return false;
+  const words = hfPlain(text).split(" ").filter(Boolean);
+  if (!words.length) return false;
+  const said = " " + hfPlain(hfSaid) + " ";
+  if (words.length < 4) return performance.now() - hfSaidAt < 4000 && said.includes(" " + words.join(" ") + " ");
+  const known = new Set(said.split(" "));
+  let pairs = 0;                            // two words in a row as they were read: chance does not do that often
+  for (let i = 1; i < words.length; i++) if (said.includes(" " + words[i - 1] + " " + words[i] + " ")) pairs++;
+  return words.filter(w => known.has(w)).length >= words.length * 0.75 && pairs >= (words.length - 1) * 0.6;
+}
+function hfSpoke(u) {                        // the reading has ended
+  if (u !== hfUtter) return;                 // an older one being cancelled says nothing about the new one
+  clearTimeout(hfGuard);
+  hfUtter = null; hfSpeaking = false; hfSaidAt = performance.now();
+  if (hf) hf.deafUntil = performance.now() + 900;
+  if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000;
+}
+// a man's or a woman's voice as the character needs; where there are several, each character keeps its own one
+const hfMan = v => /\b(David|Mark|Pavel|Adam|George|James|Richard|Sean|Stefan|Ostap|Guy|Ryan|Dmitry|Marek)\b/i.test(v.name);
+function hfAuto(voices) {
+  const c = (state && state.character) || {}, fit = voices.filter(v => hfMan(v) === (c.voice === "male")), from = fit.length ? fit : voices;
+  return from[[...String(c.id || "")].reduce((n, x) => n + x.charCodeAt(0), 0) % (from.length || 1)];
+}
+// ---------- the Ukrainian voice with emotions: it runs in a worker, sentence by sentence ----------
+let ttsWorker = null, ttsSound = null, ttsAsked = 0;
+const ttsWaiting = new Map();
+const hfTtsThere = () => !!(state && state.tts);
+// the Ukrainian voice reads Ukrainian unless "Windows voices only" was chosen; English is always a Windows voice
+const hfUkrainian = () => store.get("hf:engine") !== "windows" && hfTtsThere();
+function hfSynth(text, voice, style) {
+  if (!ttsWorker) {
+    ttsWorker = new Worker("/tts/worker.js");
+    ttsWorker.onmessage = e => { const w = ttsWaiting.get(e.data.id); ttsWaiting.delete(e.data.id); if (w) e.data.error ? w.no(new Error(e.data.error)) : w.yes(e.data.audio); };
+    ttsWorker.onerror = () => { for (const w of ttsWaiting.values()) w.no(new Error("the voice could not start")); ttsWaiting.clear(); ttsWorker.terminate(); ttsWorker = null; };
+  }
+  return new Promise((yes, no) => { const id = ++ttsAsked; ttsWaiting.set(id, { yes, no }); ttsWorker.postMessage({ id, text, voice, style }); });
+}
+// the mood of a sentence, from its words and punctuation
+function hfMoodOf(s) {
+  const t = s.toLowerCase();
+  if (/(^|[\s,])(ха-ха|хе-хе)/.test(t)) return "laughing";
+  if (/(по секрету|між нами|тихіше|тсс)/.test(t)) return "whispers";
+  if (/(на жаль|шкода|вибач|сумно|співчуваю|прикро)/.test(t)) return "sad";
+  if (/(звісно ж|ну звичайно|геніальн)/.test(t)) return "sarcastic";
+  if (/\?\s*$/.test(t)) return /(невже|справді\?|серйозно)/.test(t) ? "surprised" : "curious";
+  if (/!\s*$/.test(t)) return /(обережно|стій|увага|негайно)/.test(t) ? "shouting" : /(чудов|радий|класн|прекрасн|вітаю|супер|дяку)/.test(t) ? "happy" : "excited";
+  if (/(набридло|дратує|скільки можна)/.test(t)) return "annoyed";
+  if (/(хм|треба подумати|гадаю|мабуть|напевно)/.test(t)) return "thoughtful";
+  if (/(чудов|радий|приємно|класно)/.test(t)) return "happy";
+  return "neutral";
+}
+// sentences short enough for the model
+function hfPieces(text) {
+  const out = [];
+  for (let one of text.split(/(?<=[.!?…])\s+|\n+/)) {
+    while (one.length > 220) { let cut = Math.max(one.lastIndexOf(", ", 220), one.lastIndexOf(" ", 220)); if (cut < 40) cut = 220; out.push(one.slice(0, cut + 1)); one = one.slice(cut + 1); }
+    if (one.trim()) out.push(one.trim());
+  }
+  return out;
+}
+async function hfSayUk(clean) {
+  hfHush();
+  const sources = [], c = (state && state.character) || {};
+  let stopped = false;
+  const u = hfUtter = { text: clean.slice(0, 3000), stop: () => { stopped = true; for (const s of sources) { try { s.stop(); } catch (e) {} } } };
+  hfSaid = u.text; hfSaidAt = performance.now(); hfSpeaking = true;
+  const voice = store.get("hf:voiceUk") || (c.voice === "male" ? "Boyd" : "Siren"), mood = store.get("hf:mood");
+  try {
+    if (!ttsSound) ttsSound = new AudioContext();
+    await ttsSound.resume();
+    let next = 0;
+    for (const piece of hfPieces(u.text)) {
+      const audio = await hfSynth(piece, voice, mood || hfMoodOf(piece));
+      if (stopped || u !== hfUtter) return;
+      if (!audio.length) continue;
+      const peak = audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      if (peak > 0.95) for (let i = 0; i < audio.length; i++) audio[i] *= 0.95 / peak;
+      const buffer = ttsSound.createBuffer(1, audio.length, 24000);
+      buffer.copyToChannel(audio, 0);
+      const s = ttsSound.createBufferSource();
+      s.buffer = buffer; s.connect(ttsSound.destination);
+      next = Math.max(next, ttsSound.currentTime + 0.05);
+      s.start(next); next += buffer.duration + 0.15;
+      sources.push(s);
+    }
+    while (!stopped && u === hfUtter && ttsSound.currentTime < next) await new Promise(r => setTimeout(r, 150));
+  } catch (e) { hfTell("The Ukrainian voice failed: " + e.message); }
+  hfSpoke(u);
+}
+// ы, э, ъ and ё are letters Russian has and Ukrainian has not
+const hfRussianLetters = /[ыэъё]/i;
+// what is left to read with "never Russian": nothing of a Russian answer, and no Russian sentence quoted in another one
+const hfNotRussian = text => !hfRussianLetters.test(text) ? text : !/[іїєґ]/i.test(text) ? "" :
+  text.split(/(?<=[.!?…])\s+|\n+/).filter(s => !hfRussianLetters.test(s)).join(" ");
+function hfSay(answer, again) {
+  if (!window.speechSynthesis || (!again && store.get("hf:speak") === "off")) return;
+  let clean = answer.replace(/```[\s\S]*?```/g, ". ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_#`>|~]/g, "").replace(/\p{Extended_Pictographic}/gu, "").trim();
+  if (clean && hfNoRussian()) { clean = hfNotRussian(clean).trim(); if (!clean) { hfTell("That answer is in Russian and is not read out \u2014 it is on the screen"); return; } }
+  const lang = hfLangOf(clean);
+  const voices = speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang));
+  const voice = voices.find(v => v.name === store.get("hf:voice")) || hfAuto(voices);
+  if (!clean) return;
+  if (lang === "uk" && hfUkrainian()) { hfSayUk(clean); return; }
+  if (!voice) { hfTell("No " + ({ uk: "Ukrainian", ru: "Russian", en: "English" })[lang] + " voice on this PC \u2014 the answer is on the screen"); return; }
+  hfHush();
+  const u = hfUtter = new SpeechSynthesisUtterance(clean.slice(0, 3000));       // kept, or its end may never be told
+  hfSaid = u.text; hfSaidAt = performance.now();
+  u.voice = voice; u.lang = voice.lang; u.rate = 1.05;
+  if (state && state.character && state.character.child) u.pitch = 1.15;
+  hfSpeaking = true;
+  u.onend = u.onerror = () => hfSpoke(u);
+  speechSynthesis.speak(u);
+  clearTimeout(hfGuard); hfGuard = setTimeout(() => { if (u === hfUtter) hfHush(); }, 20000 + u.text.length * 120);   // never deaf for good
+}
+const hfHush = () => { const u = hfUtter; if (window.speechSynthesis) speechSynthesis.cancel(); if (u && u.stop) u.stop(); if (u) hfSpoke(u); hfSpeaking = false; };
+async function hfStart() {
+  if (hf || hfStarting) return;
+  hfStarting = true;
+  try {
+    const stream = await micOpen(), ctx = new AudioContext(), node = ctx.createScriptProcessor(4096, 1, 1);
+    hf = { stream, ctx, node, speech: [], pre: [], voiced: 0, quiet: 0, length: 0, floor: 0.01, deafUntil: 0 };
+    const source = humFilter(ctx, ctx.createMediaStreamSource(stream));
+    source.connect(node); node.connect(ctx.destination);
+    scopeOn(ctx, source);
+    vadStart();
+    if (hfUkrainian()) hfSynth("", "", "").catch(() => {});       // the voice too
+    post("/api/voice?warm=1", new Blob([]), true).catch(() => {});       // the speech model is loaded before the first words
+    node.onaudioprocess = x => hfFrame(x.inputBuffer.getChannelData(0));
+    hfNote = "";
+  } catch (e) { store.set("hf", ""); await tell("The microphone cannot be used: " + e.message); }
+  hfStarting = false;
+}
+function hfStop() {
+  if (!hf) return;
+  hf.node.onaudioprocess = null; hf.stream.getTracks().forEach(t => t.stop()); hf.ctx.close();
+  hf = null; liveClear(); hfUntil = 0; hfWaiting = null; hfNote = ""; hfHush(); if (!micRec) scopeOff();       // a recording going on keeps its scope
+  post("/api/voice?warm=0", new Blob([]), true).catch(() => {});
+}
+async function hfSet(on) {
+  if (on && (!state || !state.voice)) { $("hfOn").checked = false; return tell("Voice input needs two downloads: Settings > Models > Downloads."); }
+  store.set("hf", on ? "on" : "");
+  if (on) await hfStart(); else hfStop();
+  hfLook();
+}
+function hfLook() {
+  $("mic").classList.toggle("deaf", !hfOn() && !micRec && !micBusy);
+  const can = !!(state && state.voice) && !(me && me.kind === "guest");
+  $("hfBtn").hidden = !can; $("hfBtn").classList.toggle("on", !!hf); $("hfOn").checked = hfOn();
+  const line = $("hfLine"), text = $("hfText");
+  line.hidden = !hf && !micRec;
+  if (line.hidden) return;
+  const lang = $("hfLang"), settings = state && state.setup && state.setup.settings;
+  lang.hidden = !settings;
+  if (settings && document.activeElement !== lang) {
+    if (!lang.options.length) for (const o of $("speech_lang").options) lang.add(new Option(o.value === "auto" ? "Language: auto" : o.text, o.value));
+    lang.value = settings.speech_lang || "auto";
+  }
+  const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const hearing = !!(micRec || (hf && hf.speech.length));
+  line.classList.toggle("open", !!hfUntil && !hearing);
+  line.classList.toggle("hearing", hearing);
+  const silent = "No sound from the microphone — right-click the microphone button to choose another";
+  if (micRec) { text.textContent = scopeSilent() ? silent : (micHears && !micHears.heard ? "Waiting for your voice " : "Recording ") + clock((performance.now() - scope.since) / 1000) + " — stops when you stop talking (click to stop now, Esc to cancel)"; return; }
+  const left = Math.max(0, Math.round((hfUntil - Date.now()) / 1000));
+  if (hfNote && performance.now() > hfNoteUntil) hfNote = "";
+  text.textContent = (hf.ctx.state === "suspended" ? "Click anywhere to start listening"
+    : hfSpeaking ? "Speaking — click here or press Esc to stop"
+    : scopeSilent() ? silent
+    : hf.speech.length ? "Hearing you…"
+    : hfWork ? "Reading your words… " + ((performance.now() - hf.readingFrom) / 1000).toFixed(1) + " s"
+    : hfAnswering() ? (state.character && state.character.id !== "default" ? state.character.name + " is answering…" : "Answering…") + (chat && chat.used > 30000 ? " (long chat: say “new chat” to get faster answers)" : "")
+    : hfUntil ? "Listening — " + clock(left)
+    : "Waiting for “" + hfName() + "”") + (hfNote ? "  ·  " + hfNote : "");
+  line.title = hfNote;
+}
+setInterval(() => {
+  if (hfOn() && !hf && state && state.voice && me && me.kind !== "guest") hfStart();
+  if (hfWaiting && hfWaiting.chat === chatId && chat && !hfAnswering() && chat.messages.length >= hfWaiting.count + 2) {
+    const last = chat.messages[chat.messages.length - 1];
+    if (last.role === "assistant") { hfWaiting = null; hfFull = last.text || ""; hfLast = hfSummary(last); if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000; hfSay(hfLast); }
+  }
+  // a reply has just ended (however its message was sent): the time to go on without the name starts from here
+  const busy = hfAnswering();
+  if (hf && hfWas.busy && !busy && hfWas.chat === chatId && store.get("hf:window") !== "name") {
+    if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000; else hfOpen();
+  }
+  hfWas = { busy, chat: chatId };
+  // the time to go on without the name runs only while nothing else is going on
+  if (hfUntil && (hfAnswering() || hfSpeaking || hfWork || (hf && hf.speech.length))) hfUntil = Math.max(hfUntil, Date.now() + 5000);
+  else if (hfUntil && Date.now() > hfUntil) { hfClose(); hfNote = ""; }
+  hfLook();
+}, 400);
+addEventListener("pointerdown", () => { if (hf && hf.ctx.state === "suspended") hf.ctx.resume(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && hfSpeaking) hfHush(); });
+$("hfBtn").onclick = () => hfSet(!hfOn());
+$("hfLang").onchange = act(async () => { await post("/api/settings", { speech_lang: $("hfLang").value }); $("hfLang").blur(); poll(); });
+$("hfLine").onclick = e => { if (e.target === $("hfLang") || micRec) return; if (hfSpeaking) hfHush(); else hfClose(); };
+$("hfOn").onchange = () => hfSet($("hfOn").checked);
+$("hfWindow").onchange = () => { store.set("hf:window", $("hfWindow").value); if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000; };
+$("hfSpeak").onchange = () => { store.set("hf:speak", $("hfSpeak").checked ? "" : "off"); if (!$("hfSpeak").checked) hfHush(); };
+$("hfVoice").onchange = () => store.set(hfUkrainian() ? "hf:voiceUk" : "hf:voice", $("hfVoice").value);
+$("hfEngine").onchange = () => { hfHush(); store.set("hf:engine", $("hfEngine").value); hfVoices(); if (hfUkrainian()) hfSynth("", "", "").catch(() => {}); };
+$("hfMood").onchange = () => store.set("hf:mood", $("hfMood").value);
+$("hfTry").onclick = () => hfSay(hfUkrainian() && $("speech_lang").value !== "en" ? "Привіт! Ось так я звучу. А тобі подобається?" : ({ uk: "Привіт! Ось так я звучу.", ru: "Привет! Вот так я звучу." })[$("speech_lang").value] || "Hello! This is how I sound.", true);
+$("hfNoise").onchange = () => store.set("hf:noise", $("hfNoise").value);
+$("hfOnlyVoice").onchange = () => { store.set("hf:onlyvoice", $("hfOnlyVoice").checked ? "" : "off"); vadFailed = false; };
+$("hfPause").onchange = () => store.set("hf:pause", $("hfPause").value);
+$("hfPause").value = store.get("hf:pause") || "";
+function hfVoices() {
+  $("hfOnlyVoice").checked = store.get("hf:onlyvoice") !== "off"; $("hfOnlyVoice").disabled = !(state && state.vad);
+  $("hfOnlyVoiceText").textContent = "Only a human voice (ignore barking and other noise)" + (state && state.vad ? "" : ": download the speech detector under Models");
+  $("hfWindow").value = store.get("hf:window") || "60"; $("hfSpeak").checked = store.get("hf:speak") !== "off"; $("hfNoise").value = store.get("hf:noise") || ""; $("hfOn").checked = hfOn();
+  const box = $("hfVoice"); box.textContent = "";
+  const add = (value, text) => { const o = el("option", "", text); o.value = value; box.append(o); };
+  add("", "Automatic (by character)");
+  const uk = hfUkrainian(), engine = $("hfEngine");
+  engine.options[0].disabled = !hfTtsThere(); engine.options[0].text = "Ukrainian with emotions, Windows for English" + (hfTtsThere() ? "" : ": download it under Models");
+  engine.value = uk ? "liltts" : "windows"; $("hfMoodRow").hidden = !uk; $("hfMood").value = store.get("hf:mood") || "";
+  if (uk) { add("Siren", "Siren (woman)"); add("Boyd", "Boyd (man)"); }
+  else for (const v of window.speechSynthesis ? speechSynthesis.getVoices().filter(v => v.localService && !(hfNoRussian() && v.lang.toLowerCase().startsWith("ru"))) : []) add(v.name, v.name + " (" + v.lang + ")");
+  box.value = store.get(uk ? "hf:voiceUk" : "hf:voice") || "";
+}
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { hfVoices(); if (state && state.setup && !$("downloads").closest("[hidden]")) renderDownloads(); };
+hfVoices();
+
+// ---------- characters ----------
+let characterList = [], chosenCharacter = "";
+function drawCharacters() {
+  const box = $("charList"), find = $("charFind").value.trim().toLowerCase();
+  chosenCharacter = state && state.setup ? state.setup.settings.character : chosenCharacter;
+  box.textContent = "";
+  nameField();
+  let group = "", row = null;
+  for (const c of characterList) {
+    if (find && !(c.name + " " + c.about + " " + c.category).toLowerCase().includes(find)) continue;
+    if (c.category !== group) { group = c.category; row = el("div", "chars"); box.append(el("h4", "", group), row); }
+    const b = el("button", "char" + (c.id === chosenCharacter ? " on" : ""));
+    b.type = "button"; b.dataset.id = c.id;
+    b.append(el("b", "", c.name), el("span", "", c.about));
+    b.onclick = act(async () => {
+      await post("/api/settings", { character: c.id });
+      chosenCharacter = c.id; $("charText").hidden = true;
+      nameField();
+      for (const x of box.querySelectorAll(".char")) x.classList.toggle("on", x.dataset.id === c.id);
+    });
+    row.append(b);
+  }
+}
+function nameField() {
+  const c = characterList.find(x => x.id === chosenCharacter);
+  $("charName").value = c ? c.called : ""; $("charName").placeholder = c ? c.wake : "";
+  $("charAliases").value = c ? c.aliases || "" : "";
+}
+async function loadCharacters() {
+  if (!me || !me.desktop) return;
+  try {
+    const d = await post("/api/characters", {});
+    characterList = d.list; $("charProblems").textContent = d.problems;
+    drawCharacters();
+    $("child_age").value = state.setup.settings.child_age;
+    adultLook();
+    $("speech_lang").value = state.setup.settings.speech_lang;
+    $("noRussian").checked = state.setup.settings.no_russian !== "off";
+    hfVoices();
+  } catch (e) { $("charProblems").textContent = e.message; }
+}
+$("noRussian").onchange = act(async () => { await post("/api/settings", { no_russian: $("noRussian").checked ? "on" : "off" }); });
+$("speech_lang").onchange = act(async () => { await post("/api/settings", { speech_lang: $("speech_lang").value }); });
+$("charFind").oninput = drawCharacters;
+$("charName").onchange = act(async () => { await post("/api/settings", { name_for: chosenCharacter, name: $("charName").value }); await loadCharacters(); });
+$("charAliases").onchange = act(async () => { await post("/api/settings", { aliases_for: chosenCharacter, aliases: $("charAliases").value }); await loadCharacters(); });
+function adultLook() {
+  const child = !!(state && state.character && state.character.child), box = $("adult");
+  box.disabled = child; box.checked = !child && !!(state && state.setup) && state.setup.settings.adult === "on";
+  box.parentElement.title = child ? "Off while a children's character is chosen" : "";
+}
+$("adult").onchange = act(async () => {
+  const on = $("adult").checked;
+  if (on && !await confirm_("18+ lets characters talk about sex, explicitly. Are you 18 or older, and is everyone who uses this PC's chat?", "I am 18 or older")) { $("adult").checked = false; return; }
+  await post("/api/settings", { adult: on ? "on" : "off" }); $("charText").hidden = true; await poll(); adultLook();
+});
+$("child_age").onchange = act(async () => { await post("/api/settings", { child_age: $("child_age").value }); $("charText").hidden = true; });
+$("charShow").onclick = act(async () => {
+  const t = $("charText");
+  if (!t.hidden) { t.hidden = true; return; }
+  t.textContent = (await post("/api/characters", { show: chosenCharacter })).text.trim() || "Nothing is added: the model gets no character and no rules."; t.hidden = false;
+});
+$("charChip").onclick = () => { showSetup(); tab("chartab"); };
 const LIFT = {
   browser_passwords: "The assistant will be able to type passwords into any page it has open. Recorded and saved scenarios, and the chat history, will hold them as plain text.",
   browser_purchases: "The assistant will click Buy and Pay without asking you. Money spent this way may not come back, and text on a web page can try to steer the assistant.",
@@ -1656,6 +2537,36 @@ for (const id of Object.keys(LIFT)) $(id).onchange = act(async () => {
   if (on && !confirm(LIFT[id] + "\n\nPermit it?")) { $(id).checked = false; return; }
   await post("/api/settings", { [id]: on ? "on" : "off" });
 });
+const scenarioName = f => f.name.replace(/\.scenario\.json$/i, "");
+const scenarioTest = act(async f => {
+  const r = await post("/api/schedule", { action: "inspect", name: scenarioName(f) });
+  if (!confirm(r.text + "\n\nRun the test now?")) return;
+  await post("/api/schedule", { action: "test", name: scenarioName(f), chat: chatId });
+});
+const scenarioSchedule = act(async f => {
+  const r = await post("/api/schedule", { action: "inspect", name: scenarioName(f) });
+  const when = prompt("When should it run? daily 08:00, every 30m or every 2h", "daily 08:00");
+  if (!when || !confirm(r.text + "\n\nRun it " + when + "?")) return;
+  await post("/api/schedule", { action: "add", name: scenarioName(f), when });
+});
+function renderSchedules() {
+  const box = $("schedlist"), all = state.schedules || [], on = state.setup.settings.browser_schedules === "on";
+  if (!redraw(box, [all, on])) return;
+  for (const x of all) {
+    const row = document.createElement("div"); row.className = "sched";
+    const t = document.createElement("span");
+    t.textContent = x.name + " · " + x.when + " · " + (x.running ? "running" : x.last ? x.result + " " + new Date(x.last * 1000).toLocaleString() : "not run yet") + (on ? "" : " · switched off");
+    const run = document.createElement("button"); run.textContent = "Run now"; run.disabled = !on || x.running;
+    run.onclick = act(async () => { await post("/api/schedule", { action: "run", id: x.id }); });
+    const del = document.createElement("button"); del.textContent = "Remove";
+    del.onclick = act(async () => { await post("/api/schedule", { action: "remove", id: x.id }); });
+    row.append(t, run, del); box.append(row);
+  }
+}
+$("apiOn").onchange = act(async () => { await post("/api/settings", { api: $("apiOn").checked ? "on" : "off" }); });
+$("apiNew").onclick = act(async () => { await post("/api/settings", { api_new_key: true }); });
+$("apiCopy").onclick = () => copy($("apiKey").textContent, $("apiCopy"));
+$("browser_schedules").onchange = act(async () => { await post("/api/settings", { browser_schedules: $("browser_schedules").checked ? "on" : "off" }); });
 $("browser_use").onchange = act(async () => { await post("/api/settings", { browser: $("browser_use").value }); });
 for (const id of PLAIN) $(id).onchange = act(async () => {
   const e = $(id), v = e.value;
@@ -1721,6 +2632,27 @@ addEventListener("pageshow", e => { if (e.persisted) { reset(); poll(); } });
 // Pages run in a sandbox of their own: no access to the app, its sign-in or the internet.
 const PREVIEWABLE = /\.(html?|svg|md|markdown|txt|csv|json|js|mjs|css|py|c|cc|cpp|h|hpp|cs|java|rs|go|sh|bat|ps1|ini|cfg|toml|yaml|yml|xml|log)$/i;
 let shown = null;                          // {name, text, path}
+const DOCUMENT = /\.(pdf|docx?|rtf|odt|pptx|xlsx|fb2|fbz|fb2\.zip)$/i;
+// Word files, PDFs and books are read by the app: their text is shown, without the layout and pictures
+async function openDocument(path, name, place) {
+  try {
+    const d = await post("/api/document", { chat: chatId, path });
+    const text = d.parts.map(p => p.text).join("\n\n"), own = /^(uploads|artifacts)\//.test(path);
+    openPreview(name, text, own ? path : "", d);
+    const at = place && [...$("pvBody").querySelectorAll("h4")].find(h => h.textContent === place);
+    if (at) at.scrollIntoView();
+  } catch (e) { await tell(name + " cannot be shown: " + e.message); }
+}
+function documentNode(d) {
+  const box = el("div", "doc");
+  if (d.title) box.append(el("h3", "", d.title));
+  for (const p of d.parts) {
+    if (p.place) box.append(el("h4", "", p.place));
+    box.append(el("div", "", p.text.replace(/\n{3,}/g, "\n\n")));
+  }
+  if (d.cut) box.append(el("div", "meta", "The rest is too long to show here."));
+  return box;
+}
 function csvTable(text) {
   const rows = [], table = el("table");
   let row = [], cell = "", quoted = false;
@@ -1737,8 +2669,11 @@ function csvTable(text) {
   return table;
 }
 function drawPreview() {
+  pvLook();
+  $("pvSmaller").hidden = $("pvLarger").hidden = /\.(html?|svg)$/i.test(shown.name) && !shown.doc && !$("pvSource").classList.contains("on");
   const box = $("pvBody"), source = $("pvSource").classList.contains("on"), n = shown.name;
   box.textContent = "";
+  if (shown.doc) { $("pvSource").hidden = true; $("pvReload").hidden = true; box.append(documentNode(shown.doc)); box.scrollTop = 0; return; }
   const page = /\.(html?|svg)$/i.test(n);
   $("pvSource").hidden = !page && !/\.(md|markdown|csv)$/i.test(n);
   $("pvReload").hidden = !page || source;
@@ -1751,8 +2686,8 @@ function drawPreview() {
   else if (/\.csv$/i.test(n) && !source) box.append(csvTable(shown.text));
   else box.append(el("pre", "", shown.text.slice(0, 2000000)));
 }
-function openPreview(name, text, path) {
-  shown = { name, text, path: path || "" };
+function openPreview(name, text, path, doc) {
+  shown = { name, text, path: path || "", doc: doc || null };
   $("pvName").textContent = name; $("pvName").title = name;
   $("preview").hidden = false; $("pvSource").classList.remove("on");
   if (narrow()) { panel("left", false); panel("right", false); }
@@ -1765,6 +2700,24 @@ async function previewFile(path, name) {
     openPreview(name, await r.text(), path);
   } catch (e) { await tell("The preview failed: " + e.message); }
 }
+// the reading panel has its own text size and, if wanted, its own day or night colours
+function pvLook() {
+  const p = $("preview"), own = store.get("pv:theme") || "", z = +store.get("pv:zoom") || 1;
+  if (own) p.dataset.theme = own; else delete p.dataset.theme;
+  p.style.setProperty("--pvz", z);
+  $("pvTheme").textContent = (own || theme()) === "light" ? "☾" : "☀";
+}
+function pvZoom(by) {
+  store.set("pv:zoom", Math.round(Math.max(0.7, Math.min((+store.get("pv:zoom") || 1) + by, 2.4)) * 10) / 10);
+  pvLook();
+}
+$("pvSmaller").onclick = () => pvZoom(-0.1);
+$("pvLarger").onclick = () => pvZoom(0.1);
+$("pvTheme").onclick = () => {
+  const next = (store.get("pv:theme") || theme()) === "light" ? "dark" : "light";
+  store.set("pv:theme", next === theme() ? "" : next);
+  pvLook();
+};
 $("pvClose").onclick = () => { $("preview").hidden = true; $("preview").classList.remove("full"); $("pvBody").textContent = ""; shown = null; };
 $("pvReload").onclick = () => shown && drawPreview();
 $("pvSource").onclick = () => { $("pvSource").classList.toggle("on"); drawPreview(); };
@@ -1773,7 +2726,7 @@ $("pvSave").onclick = () => {
   if (!shown) return;
   if (shown.path) { me.desktop ? reveal(shown.path) : download(fileUrl(shown.path), shown.name); return; }
   const a = el("a"), held = URL.createObjectURL(new Blob([shown.text], { type: "application/octet-stream" }));
-  a.href = held; a.download = shown.name; document.body.append(a); a.click(); a.remove();
+  a.href = held; a.download = shown.doc ? shown.name + ".txt" : shown.name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(held), 60000);
 };
 {
@@ -1782,7 +2735,7 @@ $("pvSave").onclick = () => {
   grip.onpointerdown = e => {
     e.preventDefault(); grip.setPointerCapture(e.pointerId); $("preview").classList.add("drag");
     let w = 0;
-    grip.onpointermove = ev => { w = Math.max(280, Math.min(innerWidth - ev.clientX, innerWidth * 0.75)); document.documentElement.style.setProperty("--pw", w + "px"); };
+    grip.onpointermove = ev => { w = Math.max(280, Math.min(innerWidth - ev.clientX, $("preview").offsetWidth + document.querySelector("main").offsetWidth - 320)); document.documentElement.style.setProperty("--pw", w + "px"); };
     grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; $("preview").classList.remove("drag"); if (w) store.set("width:p", w); };
   };
 }

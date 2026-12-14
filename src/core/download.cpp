@@ -140,6 +140,49 @@ std::vector<Pack> catalog() {
                     334641162ull, "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1"}};
         v.push_back(p);
     }
+    {
+        Pack p; p.id = "voice-engine"; p.label = "Voice input: speech engine (runs on the processor)"; p.zip = true; p.card = 1;
+        p.note = "whisper.cpp by ggml-org (MIT licence). Needed with the speech model below.";
+        p.files = {{"https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "whisper-bin-x64.zip", 9168428ull,
+                    "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b", "whisper"}};
+        p.proof = {"whisper\\whisper-cli.exe"};
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "voice-model"; p.label = "Voice input: speech model for English, Ukrainian and many more (Whisper large-v3-turbo)"; p.card = 1;
+        p.note = "Speech recognition model by OpenAI (MIT licence), in ggml-org's smaller form. Many languages.";
+        p.files = {{"https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+                    "whisper\\ggml-large-v3-turbo-q5_0.bin", 574041195ull, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"}};
+        p.needs = {"voice-engine"};
+        v.push_back(p);
+    }
+    {
+        Pack p; p.id = "voice-uk"; p.label = "Spoken answers: Ukrainian voice with emotions"; p.card = 1;
+        p.note = "liltts by skypro1111 (code Apache-2.0, voice MIT) with ONNX Runtime Web by Microsoft (MIT). Two voices, "
+                 "runs on the processor. A small new project: it can misread rare words and names.";
+        const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+        const std::string hf = "https://huggingface.co/skypro1111/liltts/resolve/d44c9649777fb5721e379d721d0f45ad67f69043/";
+        p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
+                   {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
+                   {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
+                   {"https://raw.githubusercontent.com/skypro1111/liltts/679f22ac48225be2fbe63679fedc787069eddf68/web/uk-frontend.js",
+                    "liltts\\uk-frontend.js", 48972ull, "10c9b5427fb7b9402e82b98424de54bc2b8322ca1dbe3a8730290fcb4267b3a9"},
+                   {hf + "onnx/model.onnx", "liltts\\model.onnx", 60711497ull, "243b3be2dadbceb4bbec1f316fc3b351d4e848d2dc197f9b071fbf1e9ae96650"},
+                   {hf + "web/stress.bin.gz", "liltts\\stress.bin.gz", 5360725ull, "4cee6be602b6b10ea99dba32508b9458c803b0d6f2b45df45c674caa0ed1c528"}};
+        v.push_back(p);
+    }
+    {
+        // the three runtime files are the Ukrainian voice's too: they are fetched once
+        Pack p; p.id = "voice-filter"; p.label = "Voice input: speech detector (ignores barking and other noise)"; p.card = 1;
+        p.note = "Silero VAD by the Silero team (MIT) with ONNX Runtime Web by Microsoft (MIT). Runs on the processor.";
+        const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+        p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
+                   {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
+                   {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
+                   {"https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx",
+                    "vad\\silero_vad.onnx", 2327524ull, "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"}};
+        v.push_back(p);
+    }
     return v;
 }
 

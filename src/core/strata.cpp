@@ -136,11 +136,12 @@ void Process::stop() {
 
 Stats Process::generate(const std::vector<int>& ids, const std::vector<std::string>& images, int maxNew, const Sampling& s,
                         const std::atomic<bool>& cancel, const std::function<void(int)>& token,
-                        const std::function<void(int, int)>& progress) {
+                        const std::function<void(int, int)>& progress, int slot) {
     Stats st;
     if (!alive()) { st.error = "the STRATA engine is not running"; return st; }
     char head[256];
-    snprintf(head, sizeof head, "GEN %d temperature=%.3f top_p=%.3f top_k=%d min_p=%.3f penalty_present=%.3f", maxNew, s.temperature, s.topP, s.topK, s.minP, s.presence);
+    const std::string command = slot ? "BGEN " + std::to_string(slot) : std::string("GEN");
+    snprintf(head, sizeof head, "%s %d temperature=%.3f top_p=%.3f top_k=%d min_p=%.3f penalty_present=%.3f", command.c_str(), maxNew, s.temperature, s.topP, s.topK, s.minP, s.presence);
     std::string req = head;
     for (auto& i : images) req += " image=" + escaped(i);
     req += " ";
@@ -149,7 +150,7 @@ Stats Process::generate(const std::vector<int>& ids, const std::vector<std::stri
     bool stopping = false;
     std::string l;
     for (;;) {
-        if (cancel && !stopping) { send("STOP"); stopping = true; }
+        if (cancel && !stopping) { send(slot ? "BSTOP " + std::to_string(slot) : std::string("STOP")); stopping = true; }
         if (!line(l, 100)) {
             std::lock_guard<std::mutex> g(m_);
             if (eof_ && lines_.empty()) { st.error = "the STRATA engine stopped unexpectedly"; return st; }
@@ -165,6 +166,21 @@ Stats Process::generate(const std::vector<int>& ids, const std::vector<std::stri
             sscanf(l.c_str() + 5, "%d %d %lf %lf %31s %d %d %d", &st.generated, &st.prompt, &st.promptMs, &st.decodeMs, finish,
                    &st.draftsTaken, &st.draftsOffered, &st.reused);
             st.finish = finish;
+            if (slot) continue;              // the prompt is read: BADM says whether the slot goes on writing
+            st.ok = st.finish != "nonfinite";
+            if (!st.ok) st.error = "the engine produced invalid numbers";
+            return st;
+        } else if (slot && l.rfind("BT ", 0) == 0) {
+            int k = 0, id = 0;
+            if (sscanf(l.c_str() + 3, "%d %d", &k, &id) == 2 && k == slot) token(id);
+        } else if (slot && (l.rfind("BADM ", 0) == 0 || l.rfind("BDONE ", 0) == 0)) {
+            const bool done = l[1] == 'D';
+            int k = 0, a = 0;
+            char finish[32] = "";
+            double ms = 0;
+            const int got = done ? sscanf(l.c_str() + 6, "%d %d %31s %lf", &k, &a, finish, &ms) : sscanf(l.c_str() + 5, "%d %d", &k, &a);
+            if (got < 2 || k != slot || (!done && a)) continue;          // bound to the slot: tokens follow
+            if (done) { st.generated = a; st.finish = finish; st.decodeMs = ms; }
             st.ok = st.finish != "nonfinite";
             if (!st.ok) st.error = "the engine produced invalid numbers";
             return st;

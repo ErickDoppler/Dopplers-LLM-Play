@@ -47,7 +47,12 @@ Dopplers-LLM-Play\
 * A small utility exe in `DATA\` adds and edits users and sets passwords.
 * Desktop: opens in the `default` chat (no password); a Login button switches to a configured user.
 * Web: opens a blank anonymous chat (not saved, dropped on reload, no left menu); Login gives the user's own chats.
-* Two chats generate at the same time; others wait in a queue.
+* Up to three answers are in progress at the same time and take turns on the model, one request each (`src/core/turns.h`):
+  the answer with the fewest requests so far goes first. Each chat's tools keep to their own browser tab. Qwen4 runs with
+  `--parallel 2` (setting `strata_slots`): the app sends a prompt to the slot that has read its start (`GEN` for slot 0,
+  `BGEN 1` for the second), else to slot 0, or to the longest unused slot while another answer is under way.
+
+
 
 ## Interface (one HTML interface, WebView2 on the desktop)
 * Left: New Chat and previous chats; rename, move, group, fork, delete from the context menu; adjustable width.
@@ -189,3 +194,31 @@ Replaces the first decisions above about llama.cpp, backends and "any .gguf".
   save, play, record with real mouse and key messages, play an attached file. Not tried on public sites.
 - Settings `browser_passwords`, `browser_purchases`, `browser_deletes` (default off, changed from the app window only, each confirmed)
   lift the password rule and the buy and delete questions; any of them on draws the red DANGER ZONE frame.
+- Test reports and schedules (`src/core/schedule.*`, `DATA\schedules.json`, setting `browser_schedules`, default off) replay
+  without the model: own tab, only approved sites, every question answered "deny", danger switches ignored, the scenario
+  file pinned by a hash. A hidden page is drawn in a window off the screen for its picture, else none can be taken.
+- Voice input (`src/core/voice.*`, `/api/voice`): the page records, resamples to 16 kHz mono WAV and posts it; whisper-cli
+  (CPU, `DATA\whisper`, model in `MODEL\whisper`) makes the text, which goes into the message box and is never sent by itself.
+- Documents (`src/core/docs.*`, tool `search_documents`): text, Office, PDF and FB2 files of the project folder, cut into
+  passages and ranked by BM25 over words; `read_file` reads them as text, `show_document` and `/api/document` put the text in
+  the reading panel, and attached documents go to the model as text. PDF (`src/core/pdf.*`), DOC, RTF and FB2
+  (`src/core/books.*`) are read by our own code; `pdf_test` (cmake target) prints what is read from a PDF.
+- Characters (`src/core/characters.*`, `DATA\personas\*.txt`, settings `character`, `child_age`; `/api/characters`): character
+  and audience text is added to the instructions, safety rules are compiled in. `restrictions: none` in a
+  definition (the Everyday file) drops the rules and the check; children's characters ignore it. Otherwise, before each answer
+  a one-word check labels the
+  message (crime, violence, self, trouble, danger) and a firm note goes with it. Children: no tools, no `/image`, answer hidden
+  until a second check says SAFE (one rewrite, then a fixed reply). Both checks use the other engine slot.
+- Hands-free (page script): an energy detector cuts speech, `/api/voice?live=1` reads it (short audio context, greedy,
+  the name as hint, setting `speech_lang`, default auto; a resident local whisper-server while hands-free
+  is on, clips up to 10 s); a 150 Hz high-pass and a settable gate; follow-ups far quieter than the calling voice are dropped; no partials while
+  answering; spoken messages carry a stored app note (`appnote`, like the stopped and restarted ones, so the engine's
+  prefix stays the same); deaf while anything of its own is sounding (and 0.9 s after), and words
+  that repeat what was just read aloud are dropped; a voice scope (canvas) shows the microphone's level and state, the name opens a window in which no name is needed (`hf:window`, renewed
+  by each turn), commands stop/goodbye/new chat/repeat, answers spoken with local Windows voices; names in `char_names`.
+- 18+ (`adult`, default off): a line in the instructions either way (not for children's characters); forced off by a
+  children's character; untrusted users never; with it on the pre-answer check also labels UNDERAGE, answered without the model.
+- First answer of a chat in a run (`answered_`): `contextFrom` is set to the new message (`fresh`, `unfinished` on it) so
+  earlier messages are not sent, unless the words ask to resume (`asksToResume`), which also restores them later.
+- Chat search (`/api/find`): all words in one message, else anywhere in the chat.
+- Local API (`src/web/openai.*`, setting `api`, off): `/v1` on the app's loopback listener only, bearer key from Settings.

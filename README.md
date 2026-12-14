@@ -187,6 +187,94 @@ stay below them (done, failed or stopped, with the reason and the time) until yo
 **Long chats.** When a chat fills about 80 % of the model's memory, older messages are summarised for the model (also by
 the **Compress** button). You still see the whole chat. A summary loses detail, and writing it can take minutes.
 
+## Working on a task while you chat
+Give a long task in one chat, then start another chat and carry on. The model still handles **one request at a time**, so
+the chats take turns between the task's steps: a new message goes first, and the task goes on afterwards. A task that asks
+for permission waits in the task list without holding anyone up, and each chat keeps to its own browser tab. Up to three
+answers can be in progress at once; further ones wait in line.
+
+So that switching stays quick, the engine for Qwen4 runs with **two slots**, each keeping one conversation it has read: the
+next request of that conversation reads only what is new. On the test PC (12 GB card, Balanced pack) a switch between two
+chats of 30,000 tokens took 0.4 seconds instead of 21. The price: the second slot writes about a quarter slower (the draft
+file works in the first only), and it takes some video memory. Pictures are always read by the first slot, and a third
+conversation at once has to be read again. The setting `strata_slots` changes the number (1 turns it off).
+
+## Characters
+**18+** (Settings > Characters, off by default) decides about adult talk. Off: every character, Default included, stays
+clear of anything sexual. On, after you confirm your age: flirting and explicit talk between adults are welcome. Choosing a
+children's character switches it off; web users and visitors never get it; nothing sexual involving anyone under 18 is
+answered either way.
+
+**Settings > Characters** chooses who answers: 63 of them, from Default and Neutral to a Fairy, a Noir Detective, HAL9000 or a
+Grumpy Sysadmin, each with its own manners, moral code and way of refusing. The choice applies to your chats on this PC;
+web users and visitors get Default. Characters are plain text files in `DATA\personas`: edit them or add a `.txt` of your
+own, and the next answer uses it.
+
+The **Everyday** characters (Default, Neutral, Supportive, Motivational) have no restrictions, and so web users and
+visitors, who get Default, have none either. All others follow safety rules: each message is first given a short check by
+the model, and a request to help with a crime or to hurt someone is declined. A **children's character** adds the children's rules and an age
+group, has no files, web, browser or pictures, and each answer is checked before it is shown (so it appears all at once).
+These rules guide a model that can still make mistakes, and the downloaded builds are uncensored: stay near your child, and
+note that the child can change the character in Settings. The Local API does not use characters.
+
+## Hands-free talk
+The release ZIP already holds the speech recogniser, the speech detector and the Ukrainian voice (`package.bat` takes them
+from `dist\`, see `LICENSE-third-party.txt`); only the speech model is downloaded on first start.
+
+With the download "Voice input: speech detector", in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
+processor): a barking dog, chimes and knocks are not taken for words. **Only a human voice** in Settings > Characters turns it off.
+
+After a task (the assistant used a tool) an answer longer than two sentences is not read out: you hear that it is done and to
+check the chat. Say "read it" to hear the whole answer. Ordinary conversation is read in full.
+
+**Voice engine** and **Voice** (Settings > Characters) choose what reads the answers. Automatic gives each character a man's or a
+woman's voice (the `voice:` line in DATA\personas) from the voices Windows has for the language of the answer.
+Ukrainian answers are read by **Ukrainian with emotions**, an engine of its own ([liltts](https://github.com/skypro1111/liltts), the voices Siren and Boyd,
+in the release package): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; English and other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
+
+**Also answers to** (Settings > Characters) takes other words that call the chosen character, separated by commas, such as
+"Silverhand, Hey rocker boy, choomba". What you say is sent after about two seconds of quiet, longer when the sentence is plainly
+unfinished; **Waits for pause** makes that shorter or longer.
+
+The headphones button by the message box (or **Settings > Characters > Hands-free**) keeps the microphone on and waits for a
+name: say "Nova, what's the weather like on Mars?". Each character can be given its own name in the **Name** field; without
+one it is Nova for Default and the character's own name for the others. A soft rising sound says it is listening; you can
+then talk on without the name for one minute (30 seconds to 5 minutes) after each reply has ended, and a falling sound says it
+stopped. Say "goodbye" to end sooner, "stop" to stop an answer, "new chat" or "repeat". Answers are read aloud
+(Ukrainian by the app's own voice, English by a Windows voice) unless you turn that off; while it speaks it does not listen (press Esc to hush it). Your words appear in the
+message box while you are still talking. The **voice scope**
+above the message box shows what the microphone hears and what is happening with it. It finds out your language
+by itself; setting **I speak** saves about a second a sentence. **Never Russian** (on by default) keeps Russian out: answers
+follow the language of your message, Russian messages are answered in Ukrainian, Cyrillic speech is heard as Ukrainian, and a Russian text is never read aloud. The speech model stays loaded while
+hands-free is on (about 700 MB). Hum below 150 Hz is cut off and **Noise filter** sets how loud speech must be; and **Then listens: only after the name** turns the
+window off. A very long chat answers slowly: "new chat" helps. Speech is read on this PC and the sound is not kept. Needs the two voice downloads. After starting the app, click once in the
+window if the line above the message box asks for it.
+
+## After a restart
+The chat you had stays on screen, but your next message starts a new conversation: the model does not go on from the old
+messages, and nothing from last time is taken up by itself. If something was stopped half-way, a line says so. Say "let's
+get back to our previous conversation" (or "continue") and the earlier messages count again.
+
+## Your documents and books
+Set a chat's **Project** button to a folder and ask about what is in it. The assistant searches the files (text, web pages,
+PDF, Word `.doc` and `.docx`, RTF, FB2 books including `.fb2.zip`, Excel, PowerPoint, OpenDocument) and answers from the
+passages it finds, naming the file. The search matches words, not meaning, so the assistant may search again with other
+words. Reading is all it needs: every change to a file is still asked.
+
+A **Read** button under a search or an attached file opens the document beside the chat, a book by its chapters; ask the
+assistant to show a file and it appears there. Drag the panel's left edge to make it wider or narrower, or press the full
+screen button; **A−** / **A+** change the text size, and the sun or moon button sets day or night for the panel only. It shows the text only, without layout or pictures. You can also attach any
+of these files to a message with **+**. The app reads them itself, with no other program. It cannot read scanned PDF pages
+(pictures of text), password protected files, or PDF fonts that do not say which letters their shapes are.
+
+## Finding an old answer
+**Search chats** above the chat list finds every chat that holds all your words; a click opens it at that message.
+
+## The model for other programs (local API)
+**Settings > Local API** lets programs on this PC use the loaded model the way they use OpenAI's service
+(`/v1/models` and `/v1/chat/completions`, with streaming, tools and pictures as data URLs). Give the program the address and
+key shown there. It is off by default, answers this PC only, and gets the model alone: no assistant tools, no chats.
+
 ## The browser panel
 The **globe button** at the top right opens a browser inside the window, with tabs and an address bar. Ask for things
 like "at example.org find all news about puppies" or "open the shop, search for a kettle and compare the prices".
@@ -197,6 +285,18 @@ requests and send one again, and check that something is on a page.
 and press **Stop**. A scenario is a small `.scenario.json` file in the artifact list. Say "play Scenario 1", drag the
 file onto the chat, or describe the steps in your own words.
 
+**Test report.** The menu of a scenario (or "test Scenario 1") replays it and writes an HTML report: pass or fail for each
+step, with a picture of the page.
+
+**Schedules.** Off until you switch on **Scheduled scenarios** in Settings > Allowed tools. Then "run Scenario 1 every
+morning at 8", or **Schedule...** in the menu of a scenario (`daily 08:00`, `every 30m`, `every 2h`). The app replays it
+while it is open (the tray is enough), compares the text of the last page with the run before, and writes the result into a
+chat of the schedule; a change or a failure also shows a tray notice. The model takes no part, so a scenario written only
+in words cannot be scheduled.
+
+Reports and scheduled runs ask nothing. You approve the sites and any page code once, when you start them; a step that
+would need your permission stops the run, whatever your switches say. A changed scenario file has to be approved again.
+
 **Permissions** (Settings > Allowed tools > Browser): by default each site is asked once per chat. Running code on a page
 is asked, and sending a request again or clicking a button that buys, sends or deletes is asked every time. You type
 passwords yourself. The panel has its own profile (`DATA\browser`), separate from your browsers. It is in the app's own
@@ -206,6 +306,16 @@ window only, not in the web chat. A web page can contain text that tries to stee
 without asking, and delete without asking. While any is on, the panel has a glowing red frame headed DANGER ZONE. With the
 password switch on, scenarios and the chat history hold passwords as plain text. A web page can try to steer the model, and a
 purchase or deletion may not be reversible. Sending and publishing are still asked.
+
+## Voice input
+The **microphone button** by the message box (or Ctrl+M) records until you stop talking (the speech detector ignores barking and
+machines); what you said is then sent if the box was empty. Press it again to stop at once, Esc to cancel. Then the words are only put
+into the message box for you to check and send. A **right click** on the button chooses which microphone to use.
+
+The first-start download includes what it needs (also under **Settings > Models > Downloads**): the speech engine
+([whisper.cpp](https://github.com/ggml-org/whisper.cpp), 9 MB) and the Whisper large-v3-turbo model (574 MB). Both run on the
+processor, so the language model keeps the graphics card; on a 16-core processor a short sentence took about 10 seconds. The
+recording is deleted as soon as it is read. Logged-in web users can use it too (the browser asks them for the microphone).
 
 ## Pictures
 **`/image your description`** sends your words to the picture generator exactly as written: the chat model is not used

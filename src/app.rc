@@ -8,6 +8,8 @@
 1 RT_MANIFEST "app.manifest"
 101 RCDATA "web/index.html"
 102 RCDATA "icons/favicon.png"
+103 RCDATA "web/tts-worker.js"
+104 RCDATA "web/vad-worker.js"
 
 1 VERSIONINFO
 FILEVERSION PLAY_VERSION_NUMBERS

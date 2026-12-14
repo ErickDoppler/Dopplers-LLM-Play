@@ -202,6 +202,24 @@ void Chats::addMade(const std::string& owner, const std::string& chat, const std
     }
 }
 
+void Chats::report(const std::string& owner, std::string& id, const std::string& title, const std::string& asked, const std::string& answer,
+                   const std::string& file) {
+    bool there = false;
+    { std::lock_guard<std::mutex> g(m_); there = !id.empty() && find(owner, id); }
+    if (!there) id = create(owner, "", true);
+    std::lock_guard<std::mutex> g(m_);
+    Chat* c = find(owner, id);
+    if (!c) return;
+    if (c->doc.str("title") == "New chat") c->doc["title"] = title;
+    Json u = Json::object(); u["role"] = "user"; u["text"] = asked; u["time"] = (long long)sys::epoch();
+    Json a = Json::object(); a["role"] = "assistant"; a["text"] = answer;
+    if (!file.empty()) { Json f = Json::array(); f.push(file); a["files"] = f; }
+    if (c->doc.get("messages").a.size() > 400) c->doc["messages"].a.erase(c->doc["messages"].a.begin(), c->doc["messages"].a.begin() + 2);
+    c->doc["messages"].push(u);
+    c->doc["messages"].push(a);
+    save(owner, *c);
+}
+
 std::set<std::string> Chats::artifactsOf(const std::string& owner, const std::string& chat) {
     std::set<std::string> out;
     std::lock_guard<std::mutex> g(m_);

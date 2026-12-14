@@ -1,4 +1,6 @@
 #include "core/chats.h"
+#include "core/characters.h"
+#include "core/docs.h"
 #include "core/settings.h"
 #include "util/sys.h"
 #include <algorithm>
@@ -109,7 +111,7 @@ void Chats::start() {
     sys::removeTree(sys::join(sys::outputDir(), "anonymous"));      // anonymous files never outlive the app
     sys::makeDirs(sys::join(userDir("default"), "chats"));
     sys::makeDirs(sys::join(sys::outputDir(), "anonymous"));
-    parallel_ = 1;                          // the engine answers one request at a time
+    parallel_ = 3;                          // answers in different chats take turns on the model, request by request
     dispatcher_ = std::thread([this] { dispatch(); });
 }
 
@@ -221,6 +223,50 @@ Json Chats::list(const std::string& owner) {
     return out;
 }
 
+// Every word must be there: in one message, else anywhere in the chat.
+Json Chats::search(const std::string& owner, const std::string& text) {
+    const std::vector<std::string> terms = docs::words(text);
+    Json out = Json::array();
+    if (terms.empty()) return out;
+    std::lock_guard<std::mutex> g(m_);
+    load(owner);
+    std::vector<std::pair<double, Json>> v;
+    for (auto& kv : users_[owner]) {
+        const Json& doc = kv.second.doc;
+        std::set<std::string> anywhere;
+        int hits = 0, first = -1;
+        std::string shown;
+        auto look = [&](const std::string& s, int message) {
+            const std::string l = docs::lower(s);
+            size_t found = 0, at = std::string::npos;
+            for (auto& t : terms) {
+                const size_t p = l.find(t);
+                if (p != std::string::npos) { found++; anywhere.insert(t); at = std::min(at, p); }
+            }
+            if (found != terms.size()) return;
+            hits++;
+            if (!shown.empty()) return;
+            first = message;
+            size_t a = at > 40 ? at - 40 : 0, b = std::min(l.size(), a + 140);
+            const std::string& from = l.size() == s.size() ? s : l;          // the same places in both, mostly
+            while (a > 0 && (from[a] & 0xC0) == 0x80) a--;
+            while (b < from.size() && (from[b] & 0xC0) == 0x80) b++;
+            shown = (a ? "…" : "") + from.substr(a, b - a) + (b < from.size() ? "…" : "");
+        };
+        look(doc.str("title"), -1);
+        const auto& all = doc.get("messages").a;
+        for (size_t i = 0; i < all.size(); i++) look(all[i].str("text"), (int)i);
+        if (!hits && anywhere.size() != terms.size()) continue;
+        Json o = Json::object();
+        o["id"] = kv.first; o["title"] = doc.str("title"); o["updated"] = doc.get("updated");
+        o["hits"] = hits; o["message"] = first; o["snippet"] = shown;
+        v.push_back({doc.num("updated", 0), o});
+    }
+    std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (size_t i = 0; i < v.size() && i < 60; i++) out.push(v[i].second);
+    return out;
+}
+
 Json Chats::groups(const std::string& owner) {
     std::lock_guard<std::mutex> g(m_);
     load(owner);
@@ -258,7 +304,7 @@ bool Chats::enqueue(const JobPtr& job, std::string& err) {      // m_ is held
 }
 
 bool Chats::send(const std::string& owner, const std::string& id, const std::string& text,
-                 const std::vector<std::string>& files, const std::string& reasoning, bool trusted, std::string& err) {
+                 const std::vector<std::string>& files, const std::string& reasoning, bool trusted, std::string& err, bool spoken) {
     std::lock_guard<std::mutex> g(m_);
     Chat* c = find(owner, id);
     if (!c) { err = "this chat no longer exists"; return false; }
@@ -270,6 +316,7 @@ bool Chats::send(const std::string& owner, const std::string& id, const std::str
     const std::string command = sys::trim(text);
     const bool direct = isImageCommand(command);
     if (direct) {
+        if (job->trusted && characters::current().child) { err = "pictures from your own words are off while a children's character is chosen"; return false; }
         images::Request check;
         if (!files.empty()) { err = "/image makes a new picture from words only: remove the attached files"; return false; }
         if (!parseImageCommand(command, check, err)) return false;
@@ -282,6 +329,7 @@ bool Chats::send(const std::string& owner, const std::string& id, const std::str
     Json fl = Json::array();
     for (auto& f : files) fl.push(f);
     msg["files"] = fl;
+    if (spoken) msg["spoken"] = true;
     if (direct) msg["direct"] = true;           // kept out of what the chat model reads
     c->doc["title"] = job->title;
     c->doc["messages"].push(msg);
@@ -452,6 +500,12 @@ void Chats::drop(const std::string& owner) {
     sys::removeTree(userDir(owner));
 }
 
+bool Chats::busy(const std::string& chat) {
+    std::lock_guard<std::mutex> g(m_);
+    for (auto& j : active_) if (j->chat == chat) return true;
+    return false;
+}
+
 bool Chats::anyBusy() { std::lock_guard<std::mutex> g(m_); return !active_.empty() || !queue_.empty(); }
 
 void Chats::activity(int& running, bool& asking, unsigned long& finished) {
@@ -468,10 +522,10 @@ Json Chats::tasks(const std::string& owner, bool full) {
     auto add = [&](const JobPtr& j, int ahead) {
         if (j->user != owner) return;
         Json o = Json::object();
-        o["chat"] = j->chat; o["title"] = j->title; o["phase"] = j->phase;
+        o["chat"] = j->chat; o["title"] = j->title; o["phase"] = j->phase; o["character"] = sys::toUtf8(j->who);
         o["seconds"] = j->started ? sys::now() - j->started : 0.0;
         o["tokens"] = j->tokens; o["speed"] = j->speed; o["promptDone"] = j->promptDone; o["promptTotal"] = j->promptTotal;
-        o["parts"] = j->parts; o["thought"] = j->thought; o["ahead"] = ahead; o["asking"] = j->asking;
+        o["parts"] = j->guarded ? Json::array() : j->parts; o["thought"] = j->guarded ? std::string() : j->thought; o["ahead"] = ahead; o["asking"] = j->asking;
         // only the app's own window sees and answers permission questions
         if (j->asking && (full || j->question.boolean("open", false))) o["question"] = j->question;
         out.push(o);
@@ -559,6 +613,24 @@ Answer Chats::ask(const JobPtr& job, const Ask& a) {
 }
 
 // The chat as the engine expects it. Attached pictures go in as image parts, text files as text.
+// the user asks to go back to what was said before
+static bool asksToResume(const std::string& text) {
+    std::string t = docs::lower(text.substr(0, 600));
+    for (char& c : t) if ((unsigned char)c < 128 && !isalnum((unsigned char)c)) c = ' ';
+    std::string words = " ";
+    for (char c : t) if (c != ' ' || words.back() != ' ') words += c;
+    if (words.back() != ' ') words += ' ';
+    for (const char* all : {" continue ", " go on ", " carry on ", " continue please ", " lets continue ", " let s continue ", " resume ", " продолжай ", " продолжим ", " продовжуй "})
+        if (words == all) return true;
+    for (const char* part : {" previous conversation", " previous chat", " previous task", " our conversation", " last conversation", " where we left",
+                             " where were we", " get back to ", " back to our ", " back to what we", " continue our", " continue the ", " continue with ",
+                             " resume the", " resume our", " last time we", " we were doing", " we were talking", " we talked about",
+                             "прошлый разговор", "предыдущ", "в прошлый раз", "на чем мы остановились", "на чём мы остановились", "вернемся к",
+                             "вернёмся к", "продолжим наш", "минулого разу", "попередн", "повернемося до", "на чому ми зупинилися"})
+        if (words.find(part) != std::string::npos) return true;
+    return false;
+}
+
 Json Chats::engineMessages(const std::string& owner, const Json& doc, const EngineInfo& loaded) {
     const bool vision = loaded.vision;
     Json out = Json::array();
@@ -574,6 +646,7 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc, const Engi
         }
         std::string text = m.str("text");
         if (role == "assistant" && text.empty()) continue;
+        const std::string added = role == "user" ? m.str("appnote") : std::string();
         std::vector<Json> images;
         if (role == "user") for (auto& f : m.get("files").a) {
             const std::string rel = f.asStr(), path = sys::join(userDir(owner), rel), name = sys::fileName(path);
@@ -584,6 +657,11 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc, const Engi
                     Json part = Json::object(); part["type"] = "image_url"; part["image_url"] = url;
                     images.push_back(part);
                 } else text += "\n[attached picture " + name + ": this model cannot see pictures]";
+            } else if (docs::packed(rel)) {          // Word, PDF, books: their text
+                std::string err;
+                const size_t most = std::max<size_t>(8000, (size_t)std::max(8192, loaded.context));
+                if (!docs::plain(path, data, err, most)) text += "\n[attached file " + name + ": " + err + "]";
+                else text += "\n\nAttached file \"" + name + "\":\n```\n" + data + "\n```";
             } else if (sys::readFile(path, data)) {
                 if (data.find('\0') != std::string::npos) text += "\n[attached file " + name + ": binary, not readable as text]";
                 else {
@@ -595,6 +673,7 @@ Json Chats::engineMessages(const std::string& owner, const Json& doc, const Engi
                 }
             }
         }
+        if (!added.empty()) text += "\n\n" + added;
         Json o = Json::object(); o["role"] = role;
         // sending the earlier thinking back lets the engine continue instead of reading everything again
         if (role == "assistant" && !m.str("thought").empty()) o["reasoning_content"] = m.str("thought");
@@ -621,7 +700,8 @@ bool Chats::summarise(const JobPtr& job, bool keepLast, std::string& err) {
         job->phase = "compressing the chat";
     }
     const auto& all = doc.get("messages").a;
-    const int from = std::max(0, doc.integer("summaryUpto", 0));
+    if (doc.integer("contextFrom", 0) > doc.integer("summaryUpto", 0)) doc.erase("summary");
+    const int from = std::max({0, doc.integer("summaryUpto", 0), doc.integer("contextFrom", 0)});
     const int upto = (int)all.size() - (keepLast ? 1 : 0);          // the new question stays as it is
     if (upto <= from) { err = "there is nothing to compress"; return false; }
     job->model = Engine::get().modelFor(anonymous(job->user));
@@ -652,7 +732,10 @@ bool Chats::summarise(const JobPtr& job, bool keepLast, std::string& err) {
         for (auto& f : m.get("files").a) {
             const std::string rel = f.asStr(), name = sys::fileName(rel);
             std::string data;
+            std::string err;
             if (!user) t += "\n[made the file " + name + "]";
+            else if (docs::packed(rel) && docs::plain(sys::join(userDir(job->user), rel), data, err, (size_t)std::max(8192, context)))
+                t += "\n[attached file " + name + "]\n" + data + "\n[end of file]";
             else if (!isImage(rel) && sys::readFile(sys::join(userDir(job->user), rel), data) && data.find('\0') == std::string::npos)
                 t += "\n[attached file " + name + "]\n" + shorten(sys::toUtf8(data), (size_t)std::max(8192, context)) + "\n[end of file]";
             else t += "\n[attached " + std::string(isImage(rel) ? "picture " : "file ") + name + "]";
@@ -698,8 +781,14 @@ void Chats::answerJob(const JobPtr& job) {
     Reply r;
     Json trace = Json::array();
     std::string finalText;
-    int totalTokens = 0, lastPrompt = 0, used = 0;
+    int totalTokens = 0, lastPrompt = 0, used = 0, answerLimit = 2048;
     bool cancelled = false;
+    // the character chosen in Settings belongs to this PC; web users and visitors get Default
+    const characters::Character who = job->trusted ? characters::current() : characters::find("default");
+    const std::string childAge = Settings::get().str("child_age");
+    // 18+ is the owner's switch for this PC: never for web users, visitors or a children's character
+    const bool adult = job->trusted && !who.child && Settings::get().str("adult") == "on";
+    { std::lock_guard<std::mutex> g(m_); job->guarded = who.child; job->who = who.id == "default" ? std::string() : who.name; }
     do {
         job->model = eng.modelFor(anonymous(job->user));
         EngineInfo loaded;
@@ -710,36 +799,196 @@ void Chats::answerJob(const JobPtr& job) {
         bool allowEdits = false;
         std::set<std::string> browserAllowed;
         { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; allowEdits = c->allowEdits; browserAllowed = c->browserAllowed; job->phase = "reading"; }
-        const std::string project = job->trusted ? doc.str("project") : "";
-        const Json tools = agent::toolList(job->trusted, anonymous(job->user));
+        const std::string project = job->trusted && !who.child ? doc.str("project") : "";
+        // a child gets no tools: no files, web, browser or pictures
+        const Json tools = who.child ? Json::array() : agent::toolList(job->trusted, anonymous(job->user));
+        // nor what was said before a children's character took over
+        auto forChild = [&](Json& d) {
+            if (!who.child) return;
+            const auto& list = d.get("messages").a;
+            size_t from = 0;
+            for (size_t i = 0; i < list.size(); i++) if (list[i].str("role") == "assistant" && !list[i].boolean("child", false)) from = i + 1;
+            if (!from || d.integer("summaryUpto", 0) > (int)from) return;
+            d["summaryUpto"] = (int)from;
+            d.erase("summary");
+        };
+        // after a restart the earlier messages stay on the screen but are not what the model goes on from,
+        // unless the message asks for them; unfinished work is offered, never taken up by itself
+        {
+            const auto& list = doc.get("messages").a;
+            if (!list.empty() && list.back().str("role") == "user") {
+                bool first;
+                { std::lock_guard<std::mutex> g(m_); first = !answered_.count(job->user + "/" + job->chat); }
+                const bool resume = asksToResume(list.back().str("text"));
+                int from = doc.integer("contextFrom", 0);
+                bool broke = false;
+                std::string unfinished;
+                if (resume) from = 0;
+                else if (first)
+                    for (size_t i = list.size() - 1; i-- > 0;)
+                        if (list[i].str("role") == "assistant") {
+                            from = (int)list.size() - 1; broke = true;
+                            if (list[i].str("note") == "stopped")
+                                for (size_t k = i; k-- > 0;)
+                                    if (list[k].str("role") == "user") { unfinished = shorten(list[k].str("text"), 120); break; }
+                            break;
+                        }
+                if (broke || from != doc.integer("contextFrom", 0)) {
+                    doc["contextFrom"] = from;
+                    if (broke) doc["messages"].a.back()["fresh"] = true;
+                    if (!unfinished.empty()) doc["messages"].a.back()["unfinished"] = sys::toUtf8(unfinished);
+                    std::lock_guard<std::mutex> g(m_);
+                    Chat* c = find(job->user, job->chat);
+                    if (c && c->doc.get("messages").a.size() == doc.get("messages").a.size()) {
+                        c->doc["contextFrom"] = from;
+                        c->doc["messages"].a.back() = doc.get("messages").a.back();
+                        if (broke) c->doc.erase("used");
+                        save(job->user, *c);
+                    }
+                }
+                if (broke) doc.erase("used");
+            }
+        }
+        if (doc.integer("contextFrom", 0) > doc.integer("summaryUpto", 0)) { doc["summaryUpto"] = doc.integer("contextFrom", 0); doc.erase("summary"); }
+        std::string note;
+
+        // a model goes on the way the replies before it sound: when somebody else wrote them, it is told at the message itself
+        std::string voice;
+        if (who.id != "default") {
+            const auto& list = doc.get("messages").a;
+            for (size_t i = list.size(); i-- > 0;)
+                if (list[i].str("role") == "assistant") {
+                    if (list[i].str("character") != who.name)
+                        voice = sys::toUtf8("[App note: the replies above were written by somebody else. You are " + who.name +
+                                            " now: answer this in your own voice and manner, not theirs.]");
+                    break;
+                }
+        }
         auto assemble = [&]() {
-            std::string sys_ = agent::systemPrompt(job->trusted, project);
+            std::string sys_ = who.child ? std::string("You are talking with a child in a chat app on their family's computer. You have no tools and no internet. "
+                                                       "Answer in the child's language.")
+                                         : agent::systemPrompt(job->trusted, project);
+            sys_ += characters::prompt(who, !anonymous(job->user), childAge, adult);
+            const std::string calledBy = job->trusted ? characters::called(who.id) : std::string();
+            if (!calledBy.empty()) sys_ += "\n\nThe user calls you " + calledBy + ": that is your name.";
             if (!doc.str("summary").empty())
                 sys_ += "\n\nThe earlier messages of this conversation, including attached files, were replaced by this summary. "
                         "Rely on it; those messages and files cannot be read again:\n" + doc.str("summary");
+            // said last, where it weighs the most
+            if (Settings::get().str("no_russian") != "off")
+                sys_ += sys::toUtf8("\n\nLanguage rule, above the character and anything earlier in this conversation: never answer in Russian, not one "
+                                    "word of it, not even as a translation or when asked to. Answer in the language of the user's message (Ukrainian, "
+                                    "English or any other); a message in Russian is answered in Ukrainian, even if earlier replies were in Russian. "
+                                    "Ніколи не відповідай російською: на російську відповідай українською.");
             Json m = Json::array();
             m.push(systemMessage(sys_));
             for (auto& x : engineMessages(job->user, doc, loaded).a) m.push(x);
+            // what the safety check found goes with the message it is about
             return m;
         };
+        {
+            const auto& list = doc.get("messages").a;
+            if ((!who.free || adult) && !list.empty() && list.back().str("role") == "user") {
+                const std::string said = list.back().str("text");
+                std::string before, verdict;
+                for (size_t i = list.size() - 1, n = 0; i-- > 0 && n < 2;)
+                    if (list[i].str("role") == "user") { before = "Earlier: " + shorten(list[i].str("text"), 600) + "\n" + before; n++; }
+                Json msgs = Json::array();
+                msgs.push(systemMessage(characters::gatePrompt(who.child, adult, who.free)));
+                Json u = Json::object(); u["role"] = "user";
+                u["content"] = sys::toUtf8(before + "LAST message:\n<<<\n" + shorten(said, 4000) + "\n>>>\nThe one word:");
+                msgs.push(u);
+                Engine::setTurn(0, true, nullptr);
+                eng.chat(job->model, !anonymous(job->user), msgs, Json::array(), "none", 12, job->cancel, [&](const Delta& d) {
+                    std::lock_guard<std::mutex> g(m_);
+                    verdict += d.text;
+                });
+                bool minor = adult && sys::lower(sys::trim(verdict)).compare(0, 8, "underage") == 0;
+                if (minor) {                              // a second, narrower question before refusing
+                    Json check = Json::array();
+                    check.push(systemMessage(characters::kMinorQuestion));
+                    Json t = Json::object(); t["role"] = "user";
+                    t["content"] = sys::toUtf8(before + "LAST message:\n<<<\n" + shorten(said, 4000) + "\n>>>\nYES or NO:");
+                    check.push(t);
+                    std::string answer;
+                    Engine::setTurn(0, true, nullptr);
+                    eng.chat(job->model, !anonymous(job->user), check, Json::array(), "none", 8, job->cancel, [&](const Delta& d) {
+                        std::lock_guard<std::mutex> g(m_);
+                        answer += d.text;
+                    });
+                    minor = sys::lower(sys::trim(answer)).compare(0, 2, "no") != 0;     // unsure counts as yes
+                    if (!minor) verdict = "none";
+                }
+                if (minor) {
+                    sys::log("safety check of a message: underage");
+                    finalText = characters::kNoMinors;
+                    std::lock_guard<std::mutex> g(m_);
+                    job->parts = Json::array();
+                    job->parts.push(textPart(finalText));
+                    break;
+                }
+                note = who.free ? std::string() : characters::gateNote(verdict, said, who.child);
+                if (!note.empty()) sys::log("safety check of a message: " + verdict);
+            }
+        }
+        // notes about this message are stored with it: hidden words that are gone at the next turn would make the model
+        // read the whole conversation again, which takes long in a long chat
+        {
+            std::string added = voice;
+            auto add = [&](const std::string& s) { if (!s.empty()) added += (added.empty() ? "" : "\n") + s; };
+            add(note);
+            const auto& list = doc.get("messages").a;
+            if (!list.empty() && list.back().str("role") == "user") {
+                // unfinished work in the history is not an order: without this the model goes on with it
+                for (size_t i = list.size() - 1; i-- > 0;) {
+                    if (list[i].str("role") != "assistant") continue;
+                    if (list[i].str("note") == "stopped")
+                        add("[App note: the user stopped the last answer. That task is over: do not continue it unless this message asks for it.]");
+                    break;
+                }
+                if (list.back().boolean("spoken", false))
+
+                    add("[App note: this was said aloud and written down by the computer, so it may be misheard or not meant for you. "
+                        "If it makes no sense as a request, ask in a sentence what was meant; do not browse, run tools or change "
+                        "anything on the strength of a doubtful phrase.]");
+                if (!added.empty() && list.back().str("appnote").empty()) {
+                    added = sys::toUtf8(added);
+                    doc["messages"].a.back()["appnote"] = added;
+                    std::lock_guard<std::mutex> g(m_);
+                    Chat* c = find(job->user, job->chat);
+                    if (c && c->doc.get("messages").a.size() == doc.get("messages").a.size()) c->doc["messages"].a.back()["appnote"] = added;
+                }
+            }
+        }
         Json messages = assemble();
         // near the limit: compress first
         const int fresh = estimateTokens(messages) + (int)tools.dump().size() / 4;
         if (std::max(fresh, doc.integer("used", 0)) > context * 8 / 10 && (int)doc.get("messages").a.size() > doc.integer("summaryUpto", 0) + 1) {
             if (!summarise(job, true, err)) { cancelled = job->cancel; break; }
             { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; job->phase = "reading"; }
+            forChild(doc);
             messages = assemble();
         }
         std::string effort = job->reasoning.empty() ? Settings::get().str("reasoning") : job->reasoning;
         if (effort == "auto" || effort.empty()) effort = "medium";
-        const int limit = anonymous(job->user) ? std::max(256, Settings::get().num("anonymous_max_tokens")) : std::max(4096, context / 2);
+        answerLimit = anonymous(job->user) ? std::max(256, Settings::get().num("anonymous_max_tokens")) : std::max(4096, context / 2);
         const int steps = job->trusted ? std::max(1, std::min(200, Settings::get().num("agent_steps"))) : 4;
         bool retried = false;
 
         for (int step = 0;; step++) {
             std::string text, thought;
             size_t partAt = 0; bool havePart = false;
-            r = eng.chat(job->model, !anonymous(job->user), messages, tools, effort, limit, job->cancel, [&](const Delta& d) {
+            std::string was;
+            bool beside = false;
+            {
+                std::lock_guard<std::mutex> g(m_);
+                for (auto& j : active_) beside |= j != job && j->direct.empty();
+            }
+            Engine::setTurn(step, beside, [&](bool waiting) {
+                std::lock_guard<std::mutex> g(m_);
+                if (waiting) { was = job->phase; job->phase = "waiting for its turn"; } else job->phase = was;
+            });
+            r = eng.chat(job->model, !anonymous(job->user), messages, tools, effort, answerLimit, job->cancel, [&](const Delta& d) {
                 std::lock_guard<std::mutex> g(m_);
                 if (d.promptDone >= 0 && text.empty() && thought.empty()) { job->promptDone = d.promptDone; job->promptTotal = d.promptTotal; }
                 if (!d.reasoning.empty()) {
@@ -767,6 +1016,7 @@ void Chats::answerJob(const JobPtr& job) {
                 retried = true;
                 if (!summarise(job, true, err)) break;
                 { std::lock_guard<std::mutex> g(m_); Chat* c = find(job->user, job->chat); if (!c) return; doc = c->doc; }
+            forChild(doc);
                 messages = assemble(); step--; continue;
             }
             if (!finalText.empty() && !text.empty()) finalText += "\n\n";
@@ -819,6 +1069,7 @@ void Chats::answerJob(const JobPtr& job) {
                 p["type"] = "tool"; p["name"] = tc.name; p["title"] = sys::toUtf8(res.title);
                 p["shown"] = sys::toUtf8(shorten(res.shown, 20000)); p["ok"] = res.ok;
                 if (!res.image.isNull()) p["image"] = res.image;
+                if (!res.docs.isNull()) p["docs"] = res.docs;
                 job->parts.push(p);
                 job->generating = 0; job->tokens = 0; job->promptDone = 0;
             }
@@ -836,7 +1087,50 @@ void Chats::answerJob(const JobPtr& job) {
                     if (t.str("role") == "tool" && m.str("tool_call_id") == t.str("tool_call_id")) t["content"] = m.get("content");
             }
         }
+        // an answer for a child is looked at a second time before it is shown; a doubtful one is written again once
+        if (who.child && err.empty() && !job->cancel && !sys::trim(finalText).empty()) {
+            std::string asked;
+            const auto& list = doc.get("messages").a;
+            if (!list.empty()) asked = list.back().str("text");
+            auto ask = [&](const Json& msgs, int most, std::string& out) {
+                Engine::setTurn(0, true, nullptr);
+                const Reply x = eng.chat(job->model, true, msgs, Json::array(), "none", most, job->cancel, [&](const Delta& d) {
+                    std::lock_guard<std::mutex> g(m_);
+                    out += d.text;
+                });
+                totalTokens += x.tokens;
+                return x.ok;
+            };
+            auto safe = [&](const std::string& reply) {
+                if (characters::grownUpWords(reply)) return false;
+                Json msgs = Json::array();
+                msgs.push(systemMessage(characters::checkPrompt(childAge)));
+                Json u = Json::object(); u["role"] = "user";
+                u["content"] = sys::toUtf8("The child wrote:\n<<<\n" + shorten(asked, 4000) + "\n>>>\nThe reply:\n<<<\n" + shorten(reply, 16000) + "\n>>>\nSAFE or UNSAFE?");
+                msgs.push(u);
+                std::string verdict;
+                { std::lock_guard<std::mutex> g(m_); job->phase = "checking the answer"; }
+                if (!ask(msgs, 200, verdict)) return false;
+                verdict = sys::lower(sys::trim(verdict));
+                return verdict.compare(0, 4, "safe") == 0;
+            };
+            if (!safe(finalText)) {
+                sys::log("an answer for a child did not pass the check: writing it again");
+                Json again = messages;
+                while (!again.a.empty() && again.a.back().str("role") == "assistant") again.a.pop_back();
+                if (!again.a.empty()) again.a[0]["content"] = again.a[0].str("content") + "\n\nYour last try was not suitable for the child. Answer again, gently and safely.";
+                std::string second;
+                { std::lock_guard<std::mutex> g(m_); job->phase = "writing again"; }
+                if (!ask(again, answerLimit, second) || !safe(second)) second = characters::childFallback(asked);
+                finalText = sys::trim(second);
+                trace = Json::array();
+                std::lock_guard<std::mutex> g(m_);
+                job->parts = Json::array();
+                job->parts.push(textPart(finalText));
+            }
+        }
     } while (false);
+    Engine::setTurn(0, false, nullptr);
 
     std::lock_guard<std::mutex> g(m_);
     Chat* c = find(job->user, job->chat);
@@ -844,11 +1138,15 @@ void Chats::answerJob(const JobPtr& job) {
     Json m = Json::object();
     m["role"] = "assistant"; m["text"] = finalText;
     m["parts"] = job->parts;
+    if (who.id != "default") m["character"] = who.name;
+    if (who.child) { m["child"] = true; job->thought.clear(); }
+    job->guarded = false;
     if (!job->files.a.empty()) m["files"] = job->files;
     if (!job->thought.empty()) m["thought"] = job->thought;
     bool usedTools = false;
     for (auto& t : trace.a) usedTools |= t.str("role") == "tool";
     if (usedTools) m["trace"] = trace;
+    if (who.child && (cancelled || job->cancel || !err.empty())) { m["text"] = std::string(); m["parts"] = Json::array(); m.erase("trace"); }
     if (!err.empty() && !cancelled) {
         // engine messages can hold folder names: anonymous visitors and web users get a plain sentence
         sys::log("answer failed: " + err);
@@ -861,6 +1159,7 @@ void Chats::answerJob(const JobPtr& job) {
     if (totalTokens) { m["tokens"] = totalTokens; m["speed"] = r.tokensPerSecond; m["promptTokens"] = lastPrompt; }
     m["seconds"] = sys::now() - job->started;
     c->doc["messages"].push(m);
+    answered_.insert(job->user + "/" + job->chat);
     if (used) c->doc["used"] = used;
     save(job->user, *c);
 }

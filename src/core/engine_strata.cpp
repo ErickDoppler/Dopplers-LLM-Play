@@ -131,6 +131,9 @@ bool Engine::launch(const std::string& model, std::string& err) {
         const std::string usage = sys::join(sys::dataDir(), "strata\\usage");
         sys::makeDirs(usage);
         args.insert(args.end(), {"--usage-profile", sys::join(usage, sys::fileName(path) + ".bin")});
+        // a second slot keeps the other conversation read while a task and a chat take turns
+        const int slots = std::max(1, std::min(4, st.num("strata_slots")));
+        if (slots > 1) args.insert(args.end(), {"--parallel", std::to_string(slots)});
     } else {
         args.insert(args.end(), {"--native", path, "--max-context", std::to_string(context)});
         if (!vision.empty()) args.insert(args.end(), {"--vision", modelPath(vision)});
@@ -162,6 +165,8 @@ bool Engine::launch(const std::string& model, std::string& err) {
     std::lock_guard<std::mutex> g(m_);
     family_ = f;
     running_ = true;
+    const size_t at = strata_.info().find("batch_slots=");
+    slots_.assign(at == std::string::npos ? 1 : std::max(1, atoi(strata_.info().c_str() + at + 12)), Slot());
     info_.context = strata_.context() > 0 ? strata_.context() : context;
     info_.parallel = 1;
     info_.backend = "strata";
@@ -171,10 +176,35 @@ bool Engine::launch(const std::string& model, std::string& err) {
     return true;
 }
 
+namespace {
+thread_local int t_had = 0;
+thread_local std::function<void(bool)> t_waiting;
+thread_local bool t_beside = false;
+}
+void Engine::setTurn(int had, bool beside, std::function<void(bool)> waiting) { t_had = had; t_beside = beside; t_waiting = std::move(waiting); }
+
+// The slot that has read the start of this prompt already. A new conversation takes the first one, which writes the
+// fastest, unless another answer is under way: then the one used longest ago, so that the other one's stays.
+int Engine::slotFor(const std::vector<int>& ids) {
+    int best = -1;
+    size_t most = 0;
+    for (size_t k = 0; k < slots_.size(); k++) {
+        const std::vector<int>& h = slots_[k].held;
+        const size_t n = h.empty() ? 0 : h.size() - 1;          // the last token written is not read yet
+        if (n > most && n <= ids.size() && std::equal(h.begin(), h.begin() + n, ids.begin())) { best = (int)k; most = n; }
+    }
+    if (best >= 0) return best;
+    if (!t_beside) return 0;
+    size_t old = 0;
+    for (size_t k = 1; k < slots_.size(); k++) if (slots_[k].used < slots_[old].used) old = k;
+    return (int)old;
+}
+
 Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string& reasoning, int maxTokens, const std::atomic<bool>& cancel,
                       const std::function<void(const Delta&)>& onDelta) {
     Reply r;
-    std::unique_lock<std::mutex> one(turn_);
+    if (!turn_.take(t_had, cancel, t_waiting)) { r.cancelled = true; return r; }
+    struct Give { Turns* t; void now() { if (t) t->give(); t = nullptr; } ~Give() { now(); } } given{&turn_};
     if (cancel) { r.cancelled = true; return r; }
     const bool qwen = family_ == Family::Qwen4;
     const std::string effort = qwen ? qwen4::effortFor(reasoning) : inkling::effortFor(reasoning);
@@ -211,9 +241,13 @@ Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string
     bool answering = false, thoughtTooLong = false;
     std::atomic<bool> halt{false}, over{false};
     std::thread mirror([&] { while (!over) { if (cancel) halt = true; std::this_thread::sleep_for(std::chrono::milliseconds(40)); } });
+    // pictures are read by the first slot only
+    const int slot = images.empty() && !slots_.empty() ? slotFor(p.ids) : 0;
+    std::vector<int> written = p.ids;
     const strata::Stats st = strata_.generate(p.ids, images, most, s, halt,
         [&](int id) {
             generated++;
+            written.push_back(id);
             Delta d;
             if (qwen) qwenReader.add(id, d.text, d.reasoning, d.tool); else inkReader.add(id, d.text, d.reasoning, d.tool);
             if (!d.text.empty() || d.tool) answering = true;
@@ -221,12 +255,13 @@ Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string
             if (thinkLimit && !answering && thoughtTokens > thinkLimit && !cancel) { thoughtTooLong = true; halt = true; }
             if (!d.text.empty() || !d.reasoning.empty() || d.tool) onDelta(d);
         },
-        [&](int done, int total) { Delta d; d.promptDone = done; d.promptTotal = total; onDelta(d); });
+        [&](int done, int total) { Delta d; d.promptDone = done; d.promptTotal = total; onDelta(d); }, slot);
+    if (slot < (int)slots_.size()) { slots_[slot].held = std::move(written); slots_[slot].used = ++uses_; }
     over = true; mirror.join();
     for (auto& f : images) sys::removeFile(f);
     if (thoughtTooLong && !cancel) {
         sys::log("thinking went past " + std::to_string(thinkLimit) + " tokens, answering again without it");
-        one.unlock();
+        given.now();
         Reply again = chatNow(messages, tools, "none", maxTokens, cancel, onDelta);
         again.tokens += generated;
         return again;
@@ -249,9 +284,11 @@ Reply Engine::chatNow(const Json& messages, const Json& tools, const std::string
     r.ok = st.ok && !r.cancelled;
     r.error = st.error;
     r.finish = !r.calls.empty() ? "tool_calls" : st.finish;
+    // with several slots the engine does not count its drafts
+    const std::string drafts = slots_.size() > 1 ? "" : ", drafts " + std::to_string(st.draftsTaken) + " of " + std::to_string(st.draftsOffered);
     char b[220];
-    snprintf(b, sizeof b, "answer: prompt %d (%d kept) in %.0f ms, %d tokens at %.1f per second, drafts %d of %d, %.1f s", st.prompt, st.reused,
-             st.promptMs, st.generated, r.tokensPerSecond, st.draftsTaken, st.draftsOffered, sys::now() - started);
+    snprintf(b, sizeof b, "answer%s: prompt %d (%d kept) in %.0f ms, %d tokens at %.1f per second%s, %.1f s", slot ? " (slot 2)" : "", st.prompt, st.reused,
+             st.promptMs, st.generated, r.tokensPerSecond, drafts.c_str(), sys::now() - started);
     sys::log(b);
     return r;
 }

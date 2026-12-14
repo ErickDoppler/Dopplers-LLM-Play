@@ -1,4 +1,9 @@
 #include "web/server.h"
+#include "core/schedule.h"
+#include "core/characters.h"
+#include "core/docs.h"
+#include "core/voice.h"
+#include "web/openai.h"
 #include "core/webact.h"
 #include "ui/browser.h"
 #include "web/auth.h"
@@ -61,7 +66,7 @@ void reply(Stream& s, int code, const std::string& type, const std::string& body
     std::string h = "HTTP/1.1 " + std::to_string(code) + " " + text + "\r\nContent-Type: " + type +
                     "\r\nContent-Length: " + std::to_string(body.size()) +
                     "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
-                    "X-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                    "X-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
                     "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"
                     "Connection: close\r\n" + extra + "\r\n";
     const std::string all = h + body;
@@ -70,6 +75,20 @@ void reply(Stream& s, int code, const std::string& type, const std::string& body
 void json(Stream& s, const Json& j, int code = 200, const std::string& extra = "") { reply(s, code, "application/json; charset=utf-8", j.dump(), extra); }
 void fail(Stream& s, const std::string& why, int code = 400) { Json j = Json::object(); j["error"] = why; json(s, j, code); }
 
+// the Ukrainian voice: its files are a download in MODEL\liltts, the worker that runs them is part of the app
+const char* const kTtsFiles[] = {"ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
+                                 "uk-frontend.js", "model.onnx", "stress.bin.gz"};
+std::string ttsFile(const std::string& name) { return sys::join(sys::join(sys::modelDir(), "liltts"), name); }
+bool ttsReady() {
+    for (const char* f : kTtsFiles) if (!sys::exists(ttsFile(f))) return false;
+    return true;
+}
+// the speech detector: its model, run by the same ONNX Runtime files as the voice
+std::string vadFile() { return sys::join(sys::join(sys::modelDir(), "vad"), "silero_vad.onnx"); }
+bool vadReady() {
+    for (int i = 0; i < 3; ++i) if (!sys::exists(ttsFile(kTtsFiles[i]))) return false;
+    return sys::exists(vadFile());
+}
 std::string mimeOf(const std::string& p) {
     const std::string l = sys::lower(p);
     auto ends = [&](const char* e) { size_t n = strlen(e); return l.size() >= n && l.compare(l.size() - n, n, e) == 0; };
@@ -208,6 +227,8 @@ Json setupJson() {
     Json set = Json::object();
     for (const char* k : {"reasoning", "web", "web_tls", "web_host", "tls_pfx", "anonymous", "anonymous_model", "model", "vision", "search_url"}) set[k] = st.str(k);
     for (const char* k : {"context", "context_max", "agent_steps", "command_timeout", "web_port", "anonymous_max_tokens"}) set[k] = st.num(k);
+    set["speech_lang"] = st.str("speech_lang"); set["no_russian"] = st.str("no_russian"); set["character"] = st.str("character"); set["child_age"] = st.str("child_age"); set["adult"] = st.str("adult");
+    set["api"] = st.str("api"); set["api_key"] = st.str("api_key"); set["api_url"] = WebServer::get().origin() + "/v1";
     set["has_pfx_password"] = !st.str("tls_pfx_password").empty();
     setup["settings"] = set;
     const TestState t = e.testState();
@@ -227,7 +248,7 @@ Json setupJson() {
     setup["images"] = iset;
     for (const char* k : {"curtain_path", "speaker"}) setup["settings"][k] = st.str(k);
     setup["settings"]["tray"] = st.str("tray");
-    for (const char* k : {"browser", "browser_passwords", "browser_purchases", "browser_deletes"}) setup["settings"][k] = st.str(k);
+    for (const char* k : {"browser", "browser_passwords", "browser_purchases", "browser_deletes", "browser_schedules"}) setup["settings"][k] = st.str(k);
     setup["version"] = PLAY_VERSION;
     const media::Features f = media::features();
     Json md = Json::object();
@@ -329,6 +350,31 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!local && !(web && !allowed.empty() && (host == allowed || host == allowed + ":" + p))) { reply(s, 403, "text/plain", "forbidden"); return; }
     }
 
+    // ---------------- other programs on this PC, with the key from Settings
+    if (r.path.rfind("/v1/", 0) == 0) {
+        const std::string key = st.str("api_key");
+        if (web || st.str("api") != "on") openai::refuse(s, 404, "the local API is off");
+        else if (key.empty() || r.h["authorization"] != "Bearer " + key) openai::refuse(s, 401, "the key is missing or wrong (Settings > Local API)");
+        else {
+            const size_t want = r.h.count("content-length") ? (size_t)strtoull(r.h["content-length"].c_str(), nullptr, 10) : 0;
+            if (want > 12u * 1024 * 1024) openai::refuse(s, 413, "the request is too large");
+            else {
+                if (sys::lower(r.h["expect"]) == "100-continue") s.write("HTTP/1.1 100 Continue\r\n\r\n", 25);
+                r.body = buf.substr(hend + 4);
+                const double until = sys::now() + 60;
+                while (r.body.size() < want) {
+                    const int k = s.read(tmp, sizeof tmp);
+                    if (k <= 0 || sys::now() > until) return;
+                    r.body.append(tmp, k);
+                }
+                r.body.resize(want);
+                openai::answer(s, r.method, r.path, r.body);
+            }
+        }
+        s.close();
+        return;
+    }
+
     std::string owner;                                      // chats and files belong to this
     bool desktop = false, member = false, guest = false;
     if (!web) {
@@ -356,7 +402,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     // ---------------- request body, size limited by who sends it
     const size_t want = r.h.count("content-length") ? (size_t)strtoull(r.h["content-length"].c_str(), nullptr, 10) : 0;
     if (r.method == "POST" && r.h["x-play"] != "1") { reply(s, 403, "text/plain", "forbidden"); return; }
-    const size_t limit = r.path == "/api/upload" ? (guest ? kVisitorUpload : (desktop || member ? kUserUpload : 0))
+    const size_t limit = r.path == "/api/voice" ? (desktop || member ? 12u * 1024 * 1024 : 0)   // six minutes of speech
+                       : r.path == "/api/upload" ? (guest ? kVisitorUpload : (desktop || member ? kUserUpload : 0))
                        : (desktop || member || guest ? kTextBody : kSmallBody);
     if (want > limit) { fail(s, limit ? "too large" : "please log in", limit ? 413 : 401); return; }
     r.body = buf.substr(hend + 4);
@@ -376,6 +423,27 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         reply(s, 200, "image/png", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res)));
         return;
     }
+    if (r.method == "GET" && r.path.rfind("/tts/", 0) == 0) {
+        const std::string name = r.path.substr(5);
+        const std::string type = name.size() > 5 && name.compare(name.size() - 5, 5, ".wasm") == 0 ? "application/wasm"
+                               : name.find("js") != std::string::npos && name.find(".gz") == std::string::npos ? "text/javascript; charset=utf-8"
+                               : "application/octet-stream";
+        if (name == "worker.js") {
+            HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(103), (LPCWSTR)RT_RCDATA);
+            HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+            if (mem) { reply(s, 200, type, std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
+        }
+        std::string data;
+        if (name == "vad.js") {
+            HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(104), (LPCWSTR)RT_RCDATA);
+            HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+            if (mem) { reply(s, 200, "text/javascript; charset=utf-8", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
+        }
+        if (name == "silero_vad.onnx" && sys::readFile(vadFile(), data)) { reply(s, 200, type, data); return; }
+        for (const char* f : kTtsFiles)                     // only these names, nothing built from what was asked for
+            if (name == f && sys::readFile(ttsFile(f), data)) { reply(s, 200, type, data); return; }
+        reply(s, 404, "text/plain", "not found"); return;
+    }
     if (r.method == "GET" && r.path == "/") {
         HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), (LPCWSTR)RT_RCDATA);
         HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
@@ -383,7 +451,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         reply(s, 200, "text/html; charset=utf-8", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res)));
         return;
     }
-    bool ok = true; const Json b = r.path == "/api/upload" ? Json() : Json::parse(r.body.empty() ? "{}" : r.body, &ok);
+    bool ok = true; const Json b = r.path == "/api/upload" || r.path == "/api/voice" ? Json() : Json::parse(r.body.empty() ? "{}" : r.body, &ok);
     if (!ok) { fail(s, "bad request"); return; }
     Json done = Json::object(); done["ok"] = true;
     const std::string secure = tls ? "; Secure" : "";
@@ -445,9 +513,21 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         me["name"] = guest ? std::string("anonymous") : owner;
         me["desktop"] = desktop; me["anonymous"] = st.str("anonymous") != "off";
         j["me"] = me;
+        if (!guest) j["voice"] = voice::ready();
+        if (desktop) { j["tts"] = ttsReady(); j["vad"] = vadReady(); }
         j["engine"] = engineJson(desktop, guest);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
         if (desktop && browser::available() && Settings::get().str("browser") != "off") j["browser"] = browser::state();
+        if (desktop) {
+            const characters::Character c = characters::current();
+            Json o = Json::object(); o["id"] = c.id; o["name"] = sys::toUtf8(c.name); o["child"] = c.child;
+            o["called"] = sys::toUtf8(characters::wakeName(c));
+            o["aliases"] = sys::toUtf8(characters::aliases(c.id));
+            o["voice"] = sys::toUtf8(c.get("voice"));
+            o["adult"] = !c.child && Settings::get().str("adult") == "on";
+            j["character"] = o;
+        }
+        if (desktop) j["schedules"] = schedule::list(owner);
         if (!guest) { j["chats"] = chats.list(owner); j["groups"] = chats.groups(owner); }
         j["painters"] = painters(desktop);
         j["tasks"] = chats.tasks(owner, desktop);
@@ -493,12 +573,27 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (!safeUpload(rel) || !sys::writeFile(sys::join(Chats::userDir(owner), rel), r.body)) { fail(s, "cannot save the file"); return; }
         Json j = Json::object(); j["path"] = rel; json(s, j); return;
     }
+    if (r.path == "/api/voice") {                           // speech to text; the page puts it into the message box
+        if (guest) { fail(s, "log in to use voice input", 403); return; }
+        std::string text;
+        const std::string warm = param(r.query, "warm");       // hands-free switched on (1) or off (0)
+        if (!warm.empty()) { if (warm == "1" || desktop) voice::keep(warm == "1"); json(s, Json::object()); return; }
+        const bool listening = param(r.query, "live") == "1";
+        std::string hint;
+        if (listening && desktop) {
+            const characters::Character c = characters::current();
+            const std::string more = characters::aliases(c.id);
+            hint = characters::wakeName(c) + (more.empty() ? "" : ", also called " + more);
+        }
+        if (!voice::transcribe(r.body, text, err, hint, listening)) { fail(s, err); return; }
+        Json j = Json::object(); j["text"] = text; json(s, j); return;
+    }
     if (r.path == "/api/send") {
         std::vector<std::string> files;
         for (auto& f : b.get("files").a) if (safeUpload(f.asStr()) && files.size() < 12) files.push_back(f.asStr());
         std::string effort;
         for (const char* a : {"none", "minimal", "low", "medium", "high", "xhigh", "max"}) if (b.str("reasoning") == a) effort = a;
-        if (!chats.send(owner, b.str("chat"), b.str("text"), files, effort, desktop, err)) fail(s, err); else json(s, done);
+        if (!chats.send(owner, b.str("chat"), b.str("text"), files, effort, desktop, err, b.boolean("voice", false))) fail(s, err); else json(s, done);
         return;
     }
     if (r.path == "/api/stop") { chats.stop(owner, b.str("chat")); json(s, done); return; }
@@ -509,6 +604,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         return;
     }
     if (r.path == "/api/image/redo") {
+        if (desktop && characters::current().child) { fail(s, "pictures from your own words are off while a children's character is chosen"); return; }
         if (!chats.redo(owner, b.str("chat"), b.integer("message", -1), b.integer("part", -1), b.str("tool"), b.str("model"), desktop, err)) fail(s, err);
         else json(s, done);
         return;
@@ -537,6 +633,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (guest) {
         fail(s, "please log in", 401); return;
     }
+    if (r.path == "/api/find") { done["found"] = chats.search(owner, b.str("text").substr(0, 200)); json(s, done); return; }
     if (r.path == "/api/new") { done["id"] = chats.create(owner, b.str("group"), b.boolean("fresh", false)); json(s, done); return; }
     if (r.path == "/api/chat") {
         const std::string action = b.str("action"), id = b.str("id");
@@ -566,6 +663,27 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         return;
     }
     if (r.path == "/api/browse") { done["path"] = pickPath(b.str("kind", "folder")); json(s, done); return; }
+    if (r.path == "/api/document") {                        // the text of a document, for the reading panel
+        const std::string rel = b.str("path");
+        std::string full;
+        if (safeUpload(rel)) full = sys::join(Chats::userDir(owner), rel);
+        else if (desktop) full = agent::projectFile(chats.view(owner, b.str("chat"), true).str("project"), rel);
+        std::vector<docs::Part> parts;
+        std::string title;
+        if (full.empty() || !sys::exists(full)) { fail(s, "the file is gone"); return; }
+        if (!docs::textOf(full, parts, err, &title)) { fail(s, err); return; }
+        Json list = Json::array();
+        size_t total = 0;
+        bool cut = false;
+        for (auto& p : parts) {
+            if (total > 3u * 1024 * 1024) { cut = true; break; }
+            Json o = Json::object(); o["place"] = p.place; o["text"] = sys::toUtf8(p.text);
+            total += p.text.size();
+            list.push(o);
+        }
+        done["title"] = title; done["parts"] = list; done["cut"] = cut;
+        json(s, done); return;
+    }
     if (r.path == "/api/reveal") {                          // shows a file in Explorer, never opens or runs it
         const std::string rel = b.str("path");
         std::string full = sys::join(Chats::userDir(owner), rel);
@@ -597,13 +715,32 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         } else if (action == "tab_select") browser::selectTab(b.integer("tab", 0));
         else if (action == "tab_close") browser::closeTab(b.integer("tab", 0));
         else if (action == "back" || action == "forward" || action == "reload") browser::history(action);
-        else if (action == "record_start") webact::startRecording();
+        else if (action == "record_start") {
+            if (webact::running()) { fail(s, "a scenario is running by itself: wait until it is done"); return; }
+            webact::startRecording();
+        }
         else if (action == "record_stop") {
             const std::string rel = webact::stopRecording(owner, sys::trim(b.str("name")), err);
             if (rel.empty()) { fail(s, err); return; }
             chats.addMade(owner, b.str("chat"), rel);
             done["path"] = rel;
         } else { fail(s, "unknown action"); return; }
+        json(s, done); return;
+    }
+    if (r.path == "/api/schedule") {                        // scenarios that run by themselves, and test reports
+        const std::string action = b.str("action"), name = sys::trim(b.str("name")), id = b.str("id");
+        if (action == "inspect") {
+            const webact::Plan p = webact::plan(owner, name);
+            if (!p.ok) { fail(s, p.why); return; }
+            done["text"] = webact::summary(p);
+        } else if (action == "add") {
+            if (!schedule::add(owner, name, b.str("when"), err)) { fail(s, err); return; }
+        } else if (action == "test") {
+            if (!schedule::test(owner, name, b.str("chat"), err)) { fail(s, err); return; }
+        } else if (action == "run") {
+            if (!schedule::runNow(owner, id, err)) { fail(s, err); return; }
+        } else if (action == "remove") schedule::remove(owner, id);
+        else { fail(s, "unknown action"); return; }
         json(s, done); return;
     }
     if (r.path == "/api/theme") { setDarkTitle(b.boolean("dark", true)); json(s, done); return; }
@@ -664,6 +801,24 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (b.str("action") == "remove") agent::forgetTool(b.str("name"));
         json(s, done); return;
     }
+    if (r.path == "/api/characters") {                      // the list for Settings; with an id, what that one is told
+        if (!desktop) { fail(s, "characters are chosen on the PC itself", 403); return; }
+        if (!b.str("show").empty()) {
+            done["text"] = sys::toUtf8(characters::prompt(characters::find(b.str("show")), true, st.str("child_age"), st.str("adult") == "on"));
+            json(s, done); return;
+        }
+        std::string problems;
+        Json list = Json::array();
+        for (auto& c : characters::all(&problems)) {
+            Json o = Json::object();
+            o["id"] = sys::toUtf8(c.id); o["name"] = sys::toUtf8(c.name); o["category"] = sys::toUtf8(c.category); o["child"] = c.child;
+            o["called"] = sys::toUtf8(characters::called(c.id)); o["wake"] = sys::toUtf8(characters::wakeName(c)); o["aliases"] = sys::toUtf8(characters::aliases(c.id));
+            o["about"] = sys::toUtf8(c.get("role").empty() ? c.get("traits") : c.get("role") + ": " + c.get("traits"));
+            list.push(o);
+        }
+        done["list"] = list; done["problems"] = sys::toUtf8(problems);
+        json(s, done); return;
+    }
     if (r.path == "/api/settings") {
         // everything is checked before anything is stored
         if (b.has("web_port")) {
@@ -695,6 +850,14 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         auto number = [&](const char* key, int low, int high, bool* flag) {
             if (b.has(key)) apply(key, std::to_string(std::max(low, std::min(high, b.integer(key, low)))), flag);
         };
+        if (b.has("character") && characters::find(b.str("character")).id == b.str("character")) apply("character", b.str("character"), nullptr);
+        if (b.has("name_for") && characters::find(b.str("name_for")).id == b.str("name_for")) characters::setCalled(b.str("name_for"), b.str("name"));
+        if (b.has("aliases_for") && characters::find(b.str("aliases_for")).id == b.str("aliases_for")) characters::setAliases(b.str("aliases_for"), b.str("aliases"));
+        oneOf("speech_lang", {"auto", "en", "ru", "uk", "pl", "de", "fr", "es", "it"}, nullptr);
+        oneOf("no_russian", {"on", "off"}, nullptr);
+        oneOf("adult", {"on", "off"}, nullptr);
+        if (characters::current().child && st.str("adult") != "off") st.set("adult", "off");     // a children's character forces it off
+        oneOf("child_age", {"2-5", "6-9", "10-14"}, nullptr);
         oneOf("reasoning", {"auto", "none", "minimal", "low", "medium", "high", "xhigh", "max"}, nullptr);
         oneOf("web", {"off", "local", "network"}, &webChanged);
         oneOf("web_tls", {"on", "off"}, &webChanged);
@@ -704,9 +867,11 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         number("agent_steps", 1, 200, nullptr);
         number("command_timeout", 10, 86400, nullptr);
         number("anonymous_max_tokens", 256, 131072, nullptr);
+        oneOf("api", {"on", "off"}, nullptr);
+        if (st.str("api") == "on" && (st.str("api_key").empty() || b.boolean("api_new_key", false))) st.set("api_key", "dlp-" + sys::randomHex(24));
         oneOf("tray", {"on", "off"}, nullptr);
         oneOf("browser", {"off", "ask", "on"}, nullptr);
-        for (const char* k : {"browser_passwords", "browser_purchases", "browser_deletes"}) oneOf(k, {"on", "off"}, nullptr);
+        for (const char* k : {"browser_passwords", "browser_purchases", "browser_deletes", "browser_schedules"}) oneOf(k, {"on", "off"}, nullptr);
         oneOf("image_tool", {"ask", "internal", "bakery"}, nullptr);
         oneOf("image_internal", {"on", "off"}, nullptr);
         oneOf("krea_backend", {"", "Auto", "Vulkan", "CUDA", "CPU"}, nullptr);

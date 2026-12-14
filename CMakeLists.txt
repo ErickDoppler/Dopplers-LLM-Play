@@ -9,7 +9,7 @@ endif()
 # third_party/webview2 holds the Microsoft.Web.WebView2 NuGet package (header and loader DLL).
 file(GLOB_RECURSE PLAY_SRC CONFIGURE_DEPENDS src/*.cpp)
 add_executable(DopplersLLMPlay WIN32 ${PLAY_SRC} src/app.rc)
-set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/version.h
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/web/tts-worker.js ${CMAKE_SOURCE_DIR}/src/web/vad-worker.js ${CMAKE_SOURCE_DIR}/src/version.h
              ${CMAKE_SOURCE_DIR}/src/icons/app.ico ${CMAKE_SOURCE_DIR}/src/icons/favicon.png)
 target_include_directories(DopplersLLMPlay PRIVATE src)
 target_include_directories(DopplersLLMPlay SYSTEM PRIVATE third_party/webview2/build/native/include)
@@ -27,9 +27,10 @@ target_link_options(PlayUsers PRIVATE -municode -static)
 target_link_libraries(PlayUsers PRIVATE ws2_32 bcrypt shell32)
 
 # checks of the agent's tools: cmake --build build --target agent_test
-add_executable(agent_test EXCLUDE_FROM_ALL tests/agent_test.cpp src/core/agent.cpp src/core/media.cpp src/core/webget.cpp src/core/settings.cpp src/core/images.cpp
+add_executable(agent_test EXCLUDE_FROM_ALL tests/agent_test.cpp src/core/agent.cpp src/core/docs.cpp src/core/pdf.cpp src/core/books.cpp src/core/characters.cpp src/core/webact.cpp src/core/schedule.cpp src/ui/browser.cpp src/core/chats.cpp src/core/manage.cpp src/core/media.cpp src/core/webget.cpp src/core/settings.cpp src/core/images.cpp
                src/core/engine.cpp src/core/engine_strata.cpp src/core/strata.cpp src/core/qwen4.cpp src/core/inkling.cpp src/core/download.cpp src/core/gguf.cpp src/core/gpumon.cpp src/core/loras.cpp src/util/sys.cpp)
 target_include_directories(agent_test PRIVATE src)
+target_include_directories(agent_test SYSTEM PRIVATE third_party/webview2/build/native/include)
 target_compile_definitions(agent_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(agent_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(agent_test PRIVATE -municode -static)
@@ -58,3 +59,8 @@ target_compile_definitions(inkling_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_
 target_compile_options(inkling_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(inkling_test PRIVATE -static)
 target_link_libraries(inkling_test PRIVATE normaliz bcrypt ole32 shell32 advapi32)
+
+# prints what the app reads from a PDF: cmake --build build --target pdf_test
+add_executable(pdf_test EXCLUDE_FROM_ALL tests/pdf_test.cpp src/core/pdf.cpp)
+target_include_directories(pdf_test PRIVATE src)
+target_link_options(pdf_test PRIVATE -static)

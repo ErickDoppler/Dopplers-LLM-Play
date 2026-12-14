@@ -12,6 +12,8 @@ struct AppStatus {
     unsigned long finished = 0;          // counts the owner's finished answers
     std::string model;                   // its name, "" when none
     std::string webUrl;                  // address of the web access, "" when off
+    unsigned long reports = 0;           // counts scheduled runs and tests that have something to say
+    std::string report;                  // the newest of them
 };
 struct WindowHooks {
     std::function<AppStatus()> status;

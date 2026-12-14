@@ -1,5 +1,10 @@
 build/
 dist/
+training/
+trainer/VoiceTrainer.exe
+trainer/last.ini
+trainer/active.txt
+__pycache__/
 downloads/
 third_party/webview2/
 *.log

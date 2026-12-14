@@ -68,6 +68,7 @@ struct Tab {
 };
 
 HWND g_window = nullptr;
+HWND g_off = nullptr;                              // off the screen: where a hidden page is drawn for its picture
 HWND g_appView = nullptr;                          // the chat's own view: the pages lie above it
 DWORD g_uiThread = 0;
 ICoreWebView2Environment* g_env = nullptr;
@@ -399,12 +400,11 @@ Json state() {
 
 void reveal() { g_reveal++; }
 
-bool open(const std::string& url, bool newTab, std::string& err) {
+bool open(const std::string& url, bool newTab, std::string& err, bool quiet) {
     if (!g_alive) { err = "the browser works only in the app's own window"; return false; }
     const std::wstring to = address(url);
     if (!to.empty() && !allowedAddress(to)) { err = "this address cannot be opened here (only http and https pages)"; return false; }
-    g_reveal++;
-    if (to.empty()) g_address++;
+    if (!quiet) { g_reveal++; if (to.empty()) g_address++; }
     auto w = std::make_shared<Wait>();
     post([w, to, newTab] {
         std::shared_ptr<Tab> t = activeTab();
@@ -468,6 +468,44 @@ void place(int x, int y, int w, int h, bool visible) {
     });
 }
 bool shown() { return g_placed && g_windowShown; }
+
+std::string snapshot() {
+    if (!g_alive) return "";
+    // a page that is not on the screen draws nothing: it goes into a window beyond the screen's edge for a moment
+    std::shared_ptr<Tab> moved;
+    if (!shown()) {
+        auto w = std::make_shared<Wait>();
+        auto tab = std::make_shared<std::shared_ptr<Tab>>();
+        post([w, tab] {
+            std::shared_ptr<Tab> t = activeTab();
+            if (!t || !t->ctl) { w->finish(false); return; }
+            if (!g_off) g_off = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, -32000, -32000, 1000, 800,
+                                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            ShowWindow(g_off, SW_SHOWNOACTIVATE);
+            t->ctl->put_ParentWindow(g_off);
+            t->ctl->put_Bounds(RECT{0, 0, 1000, 800});
+            t->ctl->put_IsVisible(TRUE);
+            *tab = t;
+            w->finish(true);
+        });
+        if (!await(w, 5000) || !w->ok) return "";
+        moved = *tab;
+        Sleep(400);
+    }
+    Json p = Json::object(), r; std::string err;
+    p["format"] = "jpeg"; p["quality"] = 55;
+    const std::string out = cdp("Page.captureScreenshot", p, r, err, 8000) ? r.str("data") : std::string();
+    if (moved) {
+        auto w = std::make_shared<Wait>();
+        post([w, moved] {
+            if (moved->ctl) { moved->ctl->put_ParentWindow(g_window); arrange(); }
+            ShowWindow(g_off, SW_HIDE);
+            w->finish(true);
+        });
+        await(w, 5000);
+    }
+    return out;
+}
 
 bool cdp(const std::string& method, const Json& params, Json& result, std::string& err, int timeoutMs) {
     if (!g_alive) { err = "the browser works only in the app's own window"; return false; }

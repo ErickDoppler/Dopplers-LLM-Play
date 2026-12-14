@@ -1,4 +1,6 @@
 #include "core/webact.h"
+#include "core/chats.h"
+#include "core/schedule.h"
 #include "core/settings.h"
 #include "core/webget.h"
 #include "ui/browser.h"
@@ -142,6 +144,10 @@ std::string lit(const std::string& s) { return Json(s).dump(); }
 bool page(const std::string& expr, Json& value, std::string& err) { return browser::eval("(" + std::string(kPage) + ")." + expr, value, err); }
 
 // ---------------------------------------------------------------- permissions
+thread_local bool g_unattended = false;           // a run without questions: nothing is lifted, only approved sites
+std::mutex g_use;                                  // one at a time works on the pages
+std::atomic<bool> g_alone{false};
+std::map<std::string, int> g_tabOf;                // each chat keeps to its own tab (g_use)
 std::string hostOf(const std::string& url) {
     std::string u = url;
     if (u.find("://") == std::string::npos) u = "https://" + u;
@@ -151,6 +157,7 @@ bool has(AgentContext& c, const std::string& key) { return c.browserAllowed && c
 // asks once per chat for each site ("" : a blank page needs no permission)
 bool allowSite(AgentContext& c, const std::string& url) {
     const std::string host = hostOf(url);
+    if (g_unattended) return url.empty() || host.empty() || has(c, host);
     if (url.empty() || host.empty() || Settings::get().str("browser") == "on" || has(c, "*") || has(c, host)) return true;
     Ask q;
     q.title = "May I use the browser on " + host + "?";
@@ -164,7 +171,7 @@ bool allowSite(AgentContext& c, const std::string& url) {
 bool here(AgentContext& c) { return allowSite(c, browser::url()); }
 
 // what the user has permitted beforehand (Settings > Allowed tools)
-bool lifted(const char* key) { return Settings::get().str(key) == "on"; }
+bool lifted(const char* key) { return !g_unattended && Settings::get().str(key) == "on"; }
 
 // what a click or an address looks like it does
 enum { kBuys = 1, kDeletes = 2, kOther = 4 };
@@ -376,7 +383,7 @@ std::string replay(AgentContext& c, const Json& s) {
     browser::acting();
     if (d == "open") {
         if (!allowSite(c, s.str("url"))) return "the user did not allow this site";
-        return browser::open(s.str("url"), false, err) ? "" : err;
+        return browser::open(s.str("url"), false, err, g_unattended) ? "" : err;
     }
     if (d == "wait") { Sleep((DWORD)std::max(0, std::min(60, s.integer("seconds", 2))) * 1000); return ""; }
     if (d == "scroll") { Json v; page("scroll(" + lit(s.str("to", "down")) + ")", v, err); Sleep(400); return err; }
@@ -530,6 +537,46 @@ ToolResult scenario(AgentContext& c, const Json& a) {
         data = masked(data);
         return good("Scenario " + name, clip(data, c.outputLimit), clip(data, 6000));
     }
+    if (action == "schedules") {
+        std::string o;
+        const Json all = schedule::list(c.owner);
+        for (auto& s : all.a) o += s.str("id") + "  " + s.str("name") + "  " + s.str("when") + "  " + (s.str("result").empty() ? "not run yet" : s.str("result")) + "\n";
+        if (o.empty()) o = "(nothing is scheduled)";
+        return good("Schedules", o + (schedule::enabled() ? "" : "Scheduled scenarios are switched off in Settings > Allowed tools.\n"), o);
+    }
+    if (action == "unschedule") {
+        const Json all = schedule::list(c.owner);
+        for (auto& s : all.a)
+            if (s.str("id") == name || sys::lower(s.str("name")) == sys::lower(cleanName(name)))
+                return schedule::remove(c.owner, s.str("id")) ? good("Unscheduled: " + s.str("name"), "Removed.") : failed("Unschedule", "it could not be removed");
+        return failed("Unschedule " + name, "nothing is scheduled under this name");
+    }
+    if (action == "schedule" || action == "test") {
+        const bool timed = action == "schedule";
+        const std::string title = (timed ? "Schedule " : "Test report of ") + name, when = sys::trim(a.str("when"));
+        if (timed && !schedule::enabled()) return failed(title, "scheduled scenarios are switched off: the user can switch them on in Settings > Allowed tools");
+        if (timed && !schedule::validWhen(when)) return failed(title, "give \"when\" as \"daily 08:00\", \"every 30m\" or \"every 2h\" (5 minutes at least)");
+        const Plan p = plan(c.owner, name);
+        if (!p.ok) return failed(title, p.why);
+        Ask q;
+        q.title = timed ? "May I run \"" + p.name + "\" by itself, " + when + "?" : "May I run a test of \"" + p.name + "\"?";
+        q.detail = summary(p);
+        q.buttons = {{"allow", timed ? "Schedule" : "Run"}, {"deny", "Deny"}};
+        if (c.ask(q).choice != "allow") return denied(title);
+        if (timed) {
+            std::string err;
+            if (!schedule::add(c.owner, p.name, when, err)) return failed(title, err);
+            return good("Scheduled: " + p.name + " " + when, "Scheduled. It runs while the app is open (the tray is enough), and its results appear in a chat named \"Scheduled: " +
+                        p.name + "\". The list is in Settings > Allowed tools.");
+        }
+        c.progress("testing " + p.name);
+        const Outcome out = unattended(c.owner, p.name, p.hash, p.sites, c.cancel, true);
+        const std::string report = writeReport(c.owner, p.name, out);
+        if (!report.empty()) c.artifact(report);
+        std::string o;
+        for (auto& r : out.steps) o += std::string(r.state == 1 ? "PASS " : r.state == 0 ? "FAIL " : "NOT RUN ") + r.what + (r.why.empty() ? "" : " - " + r.why) + "\n";
+        return good(title + (out.ok ? ": passed" : ": failed"), o + (report.empty() ? std::string("The report file could not be written.") : "Report: " + report), o);
+    }
     if (action == "record") {
         startRecording();
         { std::lock_guard<std::mutex> g(g_m); g_recordName[c.chat] = name.empty() ? "Scenario" : name; }
@@ -561,7 +608,7 @@ ToolResult scenario(AgentContext& c, const Json& a) {
         for (size_t i = 0; i < steps.a.size(); i++) o += std::to_string(i + 1) + ". " + describe(steps.a[i]) + "\n";
         return good("Scenario saved: " + cleanName(name), "Saved \"" + cleanName(name) + "\". It is in the artifact list. Steps:\n" + o, a.str("goal") + "\n" + o);
     }
-    return failed("Scenario", "action is list, show, play, save, record or stop");
+    return failed("Scenario", "action is list, show, play, save, record, stop, test, schedule, schedules or unschedule");
 }
 
 }  // namespace
@@ -597,7 +644,207 @@ std::string stopRecording(const std::string& owner, const std::string& name, std
     return rel;
 }
 
-ToolResult run(AgentContext& c, const std::string& name, const Json& a) {
+namespace {
+std::string hashOf(const std::string& data) {
+    unsigned long long h = 1469598103934665603ull;
+    for (unsigned char ch : data) h = (h ^ ch) * 1099511628211ull;
+    char b[20]; snprintf(b, sizeof b, "%016llx", h);
+    return b;
+}
+bool readScenario(const std::string& owner, const std::string& name, std::string& data, Json& s) {
+    const std::string f = sys::join(folder(owner), cleanName(name) + ".scenario.json");
+    if (!sys::readFile(f, data) || data.size() > 1u << 20) return false;
+    bool ok = false;
+    s = Json::parse(data, &ok);
+    return ok && s.t == Json::Obj;
+}
+std::string html(const std::string& s) {
+    std::string o;
+    for (char ch : s) {
+        if (ch == '&') o += "&amp;"; else if (ch == '<') o += "&lt;"; else if (ch == '>') o += "&gt;"; else if (ch == '"') o += "&quot;"; else o += ch;
+    }
+    return o;
+}
+}  // namespace
+
+Plan plan(const std::string& owner, const std::string& name) {
+    Plan p;
+    std::string data; Json s;
+    p.name = cleanName(name);
+    if (!readScenario(owner, name, data, s)) { p.why = "there is no saved scenario \"" + p.name + "\""; return p; }
+    const auto& steps = s.get("steps").a;
+    if (steps.empty()) { p.why = "it is written in words only: it needs the assistant, so it cannot run by itself"; return p; }
+    if (steps[0].str("do") != "open") { p.why = "it does not start by opening a page"; return p; }
+    for (size_t i = 0; i < steps.size(); i++) {
+        const Json& st = steps[i];
+        const std::string d = st.str("do"), n = std::to_string(i + 1);
+        if (d == "goal") { p.why = "step " + n + " is written in words: it needs the assistant, so it cannot run by itself"; return p; }
+        if (d == "open") {
+            const std::string h = hostOf(st.str("url"));
+            if (!h.empty() && std::find(p.sites.begin(), p.sites.end(), h) == p.sites.end()) p.sites.push_back(h);
+        }
+        if (d == "js") p.code.push_back(st.str("code"));
+        if (d == "click" && kinds(st.str("text"))) p.cautions.push_back("step " + n + " clicks \"" + st.str("text") + "\": the run will stop there");
+        if (d == "type" && st.boolean("secret", false)) p.cautions.push_back("step " + n + " types a password: the run will stop there");
+    }
+    p.hash = hashOf(data);
+    p.ok = true;
+    return p;
+}
+
+std::string summary(const Plan& p) {
+    std::string o = "Scenario: " + p.name + "\nSites:";
+    for (auto& h : p.sites) o += " " + h;
+    o += "\n\nIt runs without asking anything. A step that would need your permission stops it, whatever your settings are.";
+    for (auto& c : p.cautions) o += "\nNote: " + c + ".";
+    for (auto& c : p.code) o += "\n\nIt runs this code on the page:\n" + clip(c, 1500);
+    return o;
+}
+
+bool running() { return g_alone; }
+
+Outcome unattended(const std::string& owner, const std::string& name, const std::string& hash, const std::vector<std::string>& sites,
+                   const std::atomic<bool>* cancel, bool shots) {
+    Outcome out;
+    out.name = cleanName(name);
+    const double began = sys::now();
+    std::lock_guard<std::mutex> use(g_use);
+    std::string data; Json s;
+    if (!offered()) { out.why = "the browser is switched off"; return out; }
+    if (!readScenario(owner, name, data, s)) { out.why = "the scenario file is gone"; return out; }
+    if (hashOf(data) != hash) { out.why = "the scenario has changed since you approved it: schedule it again"; return out; }
+
+    std::set<int> before;
+    int active = 0;
+    {
+        const Json now = browser::state();
+        for (auto& t : now.get("tabs").a) { before.insert(t.integer("id", 0)); if (t.boolean("active", false)) active = t.integer("id", 0); }
+        if (before.size() >= 8) { out.why = "eight tabs are open in the browser panel: close one"; return out; }
+    }
+    std::string err;
+    browser::acting();
+    if (!browser::open("", true, err, true)) { out.why = err; return out; }
+
+    std::set<std::string> allowed(sites.begin(), sites.end());
+    allowed.insert("js");                          // the code of the file that was approved
+    static const std::atomic<bool> never{false};
+    std::string asked;
+    AgentContext c;
+    c.owner = owner; c.trusted = true; c.chat = "unattended"; c.browserAllowed = &allowed;
+    c.cancel = cancel ? cancel : &never;
+    c.ask = [&](const Ask& a) { asked = a.title; return Answer(); };      // "deny"
+    c.progress = [](const std::string&) {};
+    c.artifact = [](const std::string&) {};
+
+    g_unattended = true; g_alone = true;
+    const auto& steps = s.get("steps").a;
+    out.ok = true;
+    for (size_t i = 0; i < steps.size(); i++) {
+        Run r;
+        r.what = std::to_string(i + 1) + ". " + describe(steps[i]);
+        if (out.ok && !*c.cancel) {
+            asked.clear();
+            std::string why = replay(c, steps[i]);
+            // a click on the way to another site, or one that ends there, is caught here
+            const std::string at = hostOf(browser::url());
+            if (why.empty() && !asked.empty()) why = "refused";
+            if (!asked.empty()) why = "It needs your permission: " + asked;
+            else if (why.empty() && !at.empty() && !allowed.count(at)) why = "the page went to " + at + ", which you did not approve";
+            r.state = why.empty() ? 1 : 0;
+            r.why = why;
+            if (shots) r.shot = browser::snapshot();
+            if (!why.empty()) { out.ok = false; out.why = "Step " + r.what + ": " + why; }
+        }
+        out.steps.push_back(r);
+    }
+    if (*c.cancel) { out.ok = false; out.why = "stopped"; }
+    Json v;
+    if (browser::eval("document.body ? document.body.innerText : ''", v, err, 10000) && v.t == Json::Str) out.page = sys::toUtf8(v.s);
+    out.url = browser::url();
+    g_unattended = false; g_alone = false;
+
+    const Json after = browser::state();
+    for (auto& t : after.get("tabs").a) if (!before.count(t.integer("id", 0))) browser::closeTab(t.integer("id", 0));
+    if (active) browser::selectTab(active);
+    out.seconds = sys::now() - began;
+    return out;
+}
+
+std::string writeReport(const std::string& owner, const std::string& name, const Outcome& o) {
+    int done = 0;
+    for (auto& r : o.steps) done += r.state == 1;
+    std::string h = "<!doctype html><meta charset=\"utf-8\"><title>Test report: " + html(o.name) + "</title>\n"
+        "<style>body{font:15px sans-serif;margin:24px;max-width:1000px}img{max-width:100%;border:1px solid #999;margin:6px 0 18px}"
+        ".pass{color:#0a7d2c}.fail{color:#c00}.skip{color:#777}pre{white-space:pre-wrap;background:#f3f3f3;padding:10px}</style>\n"
+        "<h1>" + html(o.name) + ": <span class=\"" + (o.ok ? "pass\">PASSED" : "fail\">FAILED") + "</span></h1>\n"
+        "<p>" + html(sys::timestamp()) + " &middot; " + std::to_string(done) + " of " + std::to_string(o.steps.size()) + " steps &middot; " +
+        std::to_string((int)o.seconds) + " s &middot; " + html(o.url) + "</p>\n";
+    if (!o.why.empty()) h += "<p class=\"fail\">" + html(o.why) + "</p>\n";
+    for (auto& r : o.steps) {
+        h += std::string("<h3 class=\"") + (r.state == 1 ? "pass\">PASS " : r.state == 0 ? "fail\">FAIL " : "skip\">NOT RUN ") + html(r.what) + "</h3>\n";
+        if (!r.why.empty()) h += "<p class=\"fail\">" + html(r.why) + "</p>\n";
+        if (!r.shot.empty() && r.shot.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") == std::string::npos)
+            h += "<img alt=\"\" src=\"data:image/jpeg;base64," + r.shot + "\">\n";
+    }
+    h += "<h3>Text of the last page</h3><pre>" + html(clip(o.page, 20000)) + "</pre>\n";
+    const std::string dir = folder(owner), file = cleanName(name) + ".report-" + sys::timestamp() + ".html";
+    sys::makeDirs(dir);
+    return sys::writeFile(sys::join(dir, file), h) ? "artifacts/" + file : std::string();
+}
+
+ToolResult runTool(AgentContext& c, const std::string& name, const Json& a);
+namespace {
+int activeTab(std::set<int>* all = nullptr) {
+    int active = 0;
+    const Json now = browser::state();
+    for (auto& t : now.get("tabs").a) {
+        if (all) all->insert(t.integer("id", 0));
+        if (t.boolean("active", false)) active = t.integer("id", 0);
+    }
+    return active;
+}
+// the tab on top belongs to another chat whose answer is still being made
+bool takenByOther(const std::string& chat, int tab) {
+    for (auto& k : g_tabOf) if (k.first != chat && k.second == tab && Chats::get().busy(k.first)) return true;
+    return false;
+}
+}  // namespace
+
+ToolResult run(AgentContext& c, const std::string& name, const Json& args) {
+    const std::string action = args.str("action");
+    // these work on files only, or take the pages for themselves (test)
+    if (name == "browser_scenario" && (action == "list" || action == "show" || action == "test" || action == "schedule" ||
+                                       action == "schedules" || action == "unschedule" || action == "save"))
+        return runTool(c, name, args);
+
+    std::unique_lock<std::mutex> use(g_use);
+    Json a = args;
+    std::set<int> tabs;
+    int active = activeTab(&tabs);
+    const auto mine = g_tabOf.find(c.chat);
+    if (mine != g_tabOf.end() && tabs.count(mine->second)) {
+        if (mine->second != active) browser::selectTab(mine->second);
+    } else if (active && takenByOther(c.chat, active)) {
+        if (name == "browser_open") a["new_tab"] = true;
+        else if (name == "browser_scenario") { std::string err; browser::open("", true, err); }
+        else return failed(name, "the open page is in use by another chat: open your page with browser_open first");
+    }
+    AgentContext own = c;
+    own.ask = [&](const Ask& q) {
+        const int was = activeTab();
+        use.unlock();
+        const Answer r = c.ask(q);
+        use.lock();
+        if (was) browser::selectTab(was);
+        return r;
+    };
+    ToolResult r = runTool(own, name, a);
+    active = activeTab();
+    if (active) g_tabOf[c.chat] = active;
+    return r;
+}
+
+ToolResult runTool(AgentContext& c, const std::string& name, const Json& a) {
     if (!offered()) return failed(name, "the browser is switched off (Settings > Allowed tools) or there is no app window");
     std::string err;
     browser::acting();
@@ -734,7 +981,8 @@ std::string prompt() {
            std::string(
            "- \"Make it a scenario\": browser_scenario save with a name and a goal keeps what you just did. \"Record my actions\": record, then stop.\n"
            "- To replay a saved or attached .scenario.json, call browser_scenario play with its name; do not repeat its steps by hand.\n"
-           "- A scenario may also be described in words only; carry it out, and ask when you do not understand it.");
+           "- A scenario may also be described in words only; carry it out, and ask when you do not understand it.\n"
+           "- \"Test it\" or a test report: browser_scenario test. \"Run it every morning\": browser_scenario schedule with when.");
 }
 
 void addTools(Json& t) {
@@ -771,10 +1019,10 @@ void addTools(Json& t) {
     tool("browser_resend", "Send a request of the log again (GET, POST, PUT, PATCH, DELETE), changed if wanted. The user is asked.",
          {{"id", "Request id from browser_network"}, {"method", "Another method"}, {"url", "Another address"}, {"body", "Another body"},
           {"headers", "JSON object of headers to add or change"}}, 1);
-    tool("browser_scenario", "Saved browser scenarios: list, show, play, save (keeps what you just did), record (the user's own actions), stop.",
-         {{"action", "list, show, play, save, record or stop"}, {"name", "Scenario name"}, {"goal", "save: what the scenario is for, in words"},
+    tool("browser_scenario", "Saved browser scenarios: list, show, play, save (keeps what you just did), record (the user's own actions), stop, test (a pass/fail report with screenshots), schedule, schedules, unschedule.",
+         {{"action", "list, show, play, save, record, stop, test, schedule, schedules or unschedule"}, {"name", "Scenario name"}, {"goal", "save: what the scenario is for, in words"},
           {"steps", "save: only to give other steps than the ones just done: JSON array of {do:open|click|type|select|press|scroll|wait|check|js|goal, url, selector, text, value, key, all}"},
-          {"from", "int:play: first step, default 1"}}, 1);
+          {"from", "int:play: first step, default 1"}, {"when", "schedule: \"daily 08:00\", \"every 30m\" or \"every 2h\""}}, 1);
 }
 
 }  // namespace webact
