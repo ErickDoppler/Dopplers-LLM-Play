@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0  Copyright 2026 Erick Doppler -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>liltts English</title>
+<style>body{font:16px system-ui;max-width:40em;margin:2em auto;padding:0 1em}textarea{width:100%;box-sizing:border-box}</style>
+<h1>liltts English</h1>
+<p><textarea id="text" rows="3">The meeting starts at 9:30 on March 3rd, and it costs $25.</textarea></p>
+<p><select id="voice"></select> <button id="speak" disabled>Speak</button></p>
+<p id="status">Loading the model…</p>
+<script>
+const $ = id => document.getElementById(id), worker = new Worker("worker.js");
+let sound = null;
+worker.onmessage = e => {
+  const m = e.data;
+  if (m.voices) {
+    for (const [i, v] of m.voices.entries()) $("voice").add(new Option(v.name + " (" + v.gender + ")", v.index));
+    $("speak").disabled = false; $("status").textContent = "Ready. Nothing you type leaves the browser.";
+    return;
+  }
+  $("speak").disabled = false;
+  if (m.error) { $("status").textContent = m.error; return; }
+  const peak = m.audio.reduce((p, v) => Math.max(p, Math.abs(v)), 0);
+  if (peak > 0.95) for (let i = 0; i < m.audio.length; i++) m.audio[i] *= 0.95 / peak;
+  const buffer = sound.createBuffer(1, m.audio.length, m.rate);
+  buffer.copyToChannel(m.audio, 0);
+  const source = sound.createBufferSource();
+  source.buffer = buffer; source.connect(sound.destination); source.start();
+  $("status").textContent = (m.audio.length / m.rate).toFixed(1) + " s of speech";
+};
+$("speak").onclick = () => {
+  sound = sound || new AudioContext();
+  sound.resume();
+  $("speak").disabled = true; $("status").textContent = "Speaking…";
+  worker.postMessage({ text: $("text").value, voice: +$("voice").value });
+};
+</script>
