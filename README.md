@@ -218,7 +218,7 @@ These rules guide a model that can still make mistakes, and the downloaded build
 note that the child can change the character in Settings. The Local API does not use characters.
 
 ## Hands-free talk
-The release ZIP already holds the speech recogniser, the speech detector and the Ukrainian voice (`package.bat` takes them
+The release ZIP already holds the speech recogniser, the speech detector, the Ukrainian and the English voice (`package.bat` takes them
 from `dist\`, see `LICENSE-third-party.txt`); only the speech model is downloaded on first start.
 
 With the download "Voice input: speech detector", in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
@@ -230,11 +230,12 @@ check the chat. Say "read it" to hear the whole answer. Ordinary conversation is
 **Voice engine** and **Voice** (Settings > Characters) choose what reads the answers. Automatic gives each character a man's or a
 woman's voice (the `voice:` line in DATA\personas) from the voices Windows has for the language of the answer.
 Ukrainian answers are read by **Ukrainian with emotions**, an engine of its own ([liltts](https://github.com/skypro1111/liltts), the voices Siren and Boyd,
-in the release package): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; English and other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
+in the release package): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
 
-**An English voice of the app's own** is used when its files are in `MODEL\liltts-en` (not part of the release package yet):
-four voices, two women and two men, chosen under **English voice**. You make it with the Voice Trainer in `trainer\` and
-`trainer\export_voice.py`; without it English stays with Windows voices.
+**English answers are read by the app's own voices** too (`MODEL\liltts-en`, in the release package, or the download
+"Spoken answers: English voice"): four voices, two women and two men, chosen under **English voice**, where **Windows voice**
+is also offered. They were made with the Voice Trainer in `trainer\` and `trainer\export_voice.py`, from LibriTTS-R
+recordings (CC BY 4.0). Without the files English is read by a Windows voice.
 
 **Also answers to** (Settings > Characters) takes other words that call the chosen character, separated by commas, such as
 "Silverhand, Hey rocker boy, choomba". What you say is sent after about two seconds of quiet, longer when the sentence is plainly
@@ -245,7 +246,7 @@ name: say "Nova, what's the weather like on Mars?". Each character can be given 
 one it is Nova for Default and the character's own name for the others. A soft rising sound says it is listening; you can
 then talk on without the name for one minute (30 seconds to 5 minutes) after each reply has ended, and a falling sound says it
 stopped. Say "goodbye" to end sooner, "stop" to stop an answer, "new chat" or "repeat". Answers are read aloud
-(Ukrainian by the app's own voice, English by a Windows voice) unless you turn that off; while it speaks it does not listen (press Esc to hush it). Your words appear in the
+(Ukrainian and English by the app's own voices) unless you turn that off; while it speaks it does not listen (press Esc to hush it). Your words appear in the
 message box while you are still talking. The **voice scope**
 above the message box shows what the microphone hears and what is happening with it. It finds out your language
 by itself; setting **I speak** saves about a second a sentence. **Never Russian** (on by default) keeps Russian out: answers

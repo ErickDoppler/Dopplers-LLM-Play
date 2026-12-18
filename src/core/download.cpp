@@ -172,6 +172,22 @@ std::vector<Pack> catalog() {
         v.push_back(p);
     }
     {
+        // trained for this app (trainer\) and attached to its release; the runtime files are the Ukrainian voice's
+        Pack p; p.id = "voice-en"; p.label = "Spoken answers: English voice"; p.card = 1;
+        p.note = "A liltts voice trained on LibriTTS-R recordings (CC BY 4.0), two women and two men, with ONNX Runtime Web "
+                 "by Microsoft (MIT). Runs on the processor.";
+        const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+        const std::string en = "https://github.com/ErickDoppler/Dopplers-LLM-Play/releases/download/v0.10.0/english-voice-";
+        p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
+                   {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
+                   {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
+                   {en + "model.onnx", "liltts-en\\model.onnx", 60976488ull, "101e0a940c321dcbef58fba6ec8c96be2352f2cd3c6634e12e191251a54abb5f"},
+                   {en + "voice.json", "liltts-en\\voice.json", 1216ull, "2557ddafe8eeee9da64d6e10ad6960fe625ad3c80279667e9f3dad3821a229f4"},
+                   {en + "cmudict.dict.gz", "liltts-en\\cmudict.dict.gz", 915076ull, "8267bf3410b37caaf44748dd27110dd7cdb36d42a01ac0dd64193bb7a4ae7c41"},
+                   {en + "NOTICE.txt", "liltts-en\\NOTICE.txt", 2355ull, "8f6368138ad9e7d5fbfedaec9de34e4be99f2f6c5f13e6de349f025d3966f062"}};
+        v.push_back(p);
+    }
+    {
         // the three runtime files are the Ukrainian voice's too: they are fetched once
         Pack p; p.id = "voice-filter"; p.label = "Voice input: speech detector (ignores barking and other noise)"; p.card = 1;
         p.note = "Silero VAD by the Silero team (MIT) with ONNX Runtime Web by Microsoft (MIT). Runs on the processor.";
