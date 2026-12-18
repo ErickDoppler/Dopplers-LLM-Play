@@ -1,5 +1,0 @@
-*.pt
-*.onnx
-*.gz
-vendor/
-__pycache__/
