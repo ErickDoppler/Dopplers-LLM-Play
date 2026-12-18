@@ -58,7 +58,12 @@ def main():
                                                 "voices": voices}, ensure_ascii=False), encoding="utf-8")
     (out / "cmudict.dict.gz").write_bytes(gzip.compress(job.cmudict.read_bytes(), 9, mtime=0))
     licence = (job.cmudict.parent / "LICENSE").read_text(encoding="utf-8")
-    (out / "NOTICE.txt").write_text(NOTICE + licence, encoding="utf-8")
+    notice = NOTICE
+    if job.v2:                              # v2 has no base voice to continue: only the vocoder was there before
+        notice = notice.replace("base voice MIT),\n                trained further on",
+                                "vocoder MIT),\n                liltts v2 trained on")
+        assert notice != NOTICE
+    (out / "NOTICE.txt").write_text(notice + licence, encoding="utf-8")
     print(f"{out}: {(out / 'model.onnx').stat().st_size} bytes, voices: {', '.join(v['name'] for v in voices)}")
 
 

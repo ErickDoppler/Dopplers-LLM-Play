@@ -27,11 +27,12 @@ from frozen_states import batch_states, cache_states, compare, frame_mask
 from generator_parts import head_sizes, new_head, stored_vocoder
 
 
-def states(model, batch):
+def states(model, batch, head_prosody="recorded"):
     """Acoustic states as at synthesis, with the recording's frame counts and focus word."""
     own = torch.zeros(batch["symbol_ids"].shape[0], dtype=torch.bool, device=batch["symbol_ids"].device)
     passed = model.recorded_pass(batch, 0.0, recorded=own, tests=False)
-    return passed.acoustic_states, passed.frame_mask
+    prosody = passed.condition if head_prosody == "own" else batch["prosody_frames"]
+    return passed.acoustic_states, passed.frame_mask, prosody
 
 
 def save(value, path):
@@ -53,6 +54,8 @@ def main():
     parser.add_argument("--cache-states", action="store_true", help="compute the frozen model's states once for every recording "
                         "(scripts/frozen_states.py) instead of at every step")
     parser.add_argument("--halt-file", type=Path); parser.add_argument("--save-every", type=int, default=500)
+    parser.add_argument("--head-prosody", choices=("recorded", "own"), default="recorded", help="own: liltts v2")
+    parser.add_argument("--bf16", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     if args.seed is not None:
@@ -91,9 +94,9 @@ def main():
                 for index in range(len(data)):
                     item = data[index]
                     batch = assemble([item], device)
-                    acoustic, mask = states(model, batch)
+                    acoustic, mask, prosody = states(model, batch, args.head_prosody)
                     target = feature(batch["waveform"])[..., :mask.shape[1]].transpose(1, 2)
-                    values = {"head": float((head(acoustic, batch["prosody_frames"], mask) - target).abs().mean())}
+                    values = {"head": float((head(acoustic, prosody, mask) - target).abs().mean())}
                     if ceiling:
                         wave = batch["waveform"]
                         fake = vocoder.waveforms(feature(wave).transpose(1, 2))
@@ -128,14 +131,16 @@ def main():
             group["lr"] = args.lr * min(1.0, step / 500) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * step / args.steps)))
         indices = next(sampler)
         batch = assemble([data[i] for i in indices], device)
-        with torch.no_grad():
+        with torch.no_grad(), torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=args.bf16):
             if cached is None:
-                acoustic, mask = states(model, batch)
+                acoustic, mask, prosody = states(model, batch, args.head_prosody)
             else:
                 mask = frame_mask(batch)
-                acoustic = batch_states(cached, indices, mask)
+                acoustic, prosody = batch_states(cached, indices, mask), batch["prosody_frames"]
             target = feature(batch["waveform"])[..., :mask.shape[1]].transpose(1, 2)
-        loss = ((head(acoustic, batch["prosody_frames"], mask) - target).abs().mean(-1) * mask).sum() / mask.sum()
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=args.bf16):
+            predicted = head(acoustic, prosody, mask)
+        loss = ((predicted.float() - target).abs().mean(-1) * mask).sum() / mask.sum()
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         nn.utils.clip_grad_norm_(head.parameters(), 10.0)

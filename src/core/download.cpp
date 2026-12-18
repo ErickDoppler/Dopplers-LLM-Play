@@ -161,14 +161,14 @@ std::vector<Pack> catalog() {
         p.note = "liltts by skypro1111 (code Apache-2.0, voice MIT) with ONNX Runtime Web by Microsoft (MIT). Two voices, "
                  "runs on the processor. A small new project: it can misread rare words and names.";
         const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-        const std::string hf = "https://huggingface.co/skypro1111/liltts/resolve/d44c9649777fb5721e379d721d0f45ad67f69043/";
+        const std::string hf = "https://huggingface.co/skypro1111/liltts/resolve/ce549561227aea2e02ec9eb8b529867eaeb909fc/";
         p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
                    {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
                    {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
                    {"https://raw.githubusercontent.com/skypro1111/liltts/679f22ac48225be2fbe63679fedc787069eddf68/web/uk-frontend.js",
                     "liltts\\uk-frontend.js", 48972ull, "10c9b5427fb7b9402e82b98424de54bc2b8322ca1dbe3a8730290fcb4267b3a9"},
-                   {hf + "onnx/model.onnx", "liltts\\model.onnx", 60711497ull, "243b3be2dadbceb4bbec1f316fc3b351d4e848d2dc197f9b071fbf1e9ae96650"},
-                   {hf + "web/stress.bin.gz", "liltts\\stress.bin.gz", 5360725ull, "4cee6be602b6b10ea99dba32508b9458c803b0d6f2b45df45c674caa0ed1c528"}};
+                   {hf + "onnx/model.onnx", "liltts\\model.onnx", 73881244ull, "3d9bee19a763b4570ff97a60679fa3939d8b91e95bd2763a12da9b0248d630f8"},
+                   {hf + "web/stress.bin.gz", "liltts\\stress.bin.gz", 5360957ull, "49c4f452e063183c12859caf546d447ddd9268a83146a974c0f2205858cd3e39"}};
         v.push_back(p);
     }
     {

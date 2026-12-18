@@ -49,6 +49,24 @@ Plain speech: unpack [LibriTTS-R](https://openslr.org/141/) (CC BY 4.0) and run
 The finished English voice cannot speak inside Dopplers LLM Play yet: the app needs the same
 reading step.
 
+## liltts v2
+
+A project folder that holds a `v2.ini` is trained as liltts v2: the base voice starts from nothing and a
+fourth audio part (the flow stage) is added. All keys are optional:
+
+```
+data=<the data folder of another project, to reuse its prepared recordings>
+flow_steps=40000
+frames=16000        frames in one batch of the base voice
+adversarial_from=999999999   train the base voice without critics; the published recipe adds them at step 8000,
+                    which does not fit 12 GB with 16000 frames and makes training crawl
+```
+
+A run that has already saved cannot change `frames` or `adversarial_from`; liltts refuses to resume it.
+
+No emotional set yet. The code is the `v2` branch of liltts (commit `cbd180b`, not merged when this was
+written), unpacked to `dist/trial-liltts/code-v2`.
+
 ## Setup
 
 `tools.ini` (optional, `key=value`) sets the places of the training environment. Defaults, relative

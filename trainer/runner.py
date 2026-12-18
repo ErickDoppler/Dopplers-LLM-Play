@@ -2,6 +2,9 @@
 
     python runner.py <project folder>
 
+A project that holds a v2.ini is trained as liltts v2 (from scratch, with the flow stage); its keys, all
+optional: data (prepared data of another project), flow_steps, frames (per batch of the base voice), adversarial_from.
+
 Every stage continues where it stopped, so this can be killed and started again at any time. A file
 named PAUSE in the project folder makes it save and exit. With run hours set in project.ini
 (schedule=1, run_from, run_to) it saves and waits outside them. Only one runner works at a time.
@@ -14,12 +17,14 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parent
 MUTEX = "Local\\DopplersVoiceTrainerRunner"
 # Steps per second (rows per second for the first two) measured on an RTX 3080 Ti; replaced by live speed.
-RATES = {"prepare": 6.0, "align": 25.0, "base": 2.5, "emotion": 2.5, "head": 27.0, "generator": 1.7, "attach": 0.2}
+RATES = {"prepare": 6.0, "align": 25.0, "base": 2.5, "emotion": 2.5, "head": 27.0, "flow": 8.0, "generator": 1.7, "attach": 0.2}
 NAMES = {"prepare": "Prepare recordings", "align": "Match text to audio", "base": "Base voice",
-         "emotion": "Emotional voices", "head": "Audio stage, part 1", "generator": "Audio stage, part 2",
+         "emotion": "Emotional voices", "head": "Audio stage, part 1", "flow": "Audio stage, detail",
+         "generator": "Audio stage, part 2",
          "attach": "Assemble the voice"}
-ON_GPU = ("base", "emotion", "head", "generator")
+ON_GPU = ("base", "emotion", "head", "flow", "generator")
 FREE_MEMORY_NEEDED = 9000       # MiB
+FREE_MEMORY_V2 = 8000           # its peak at 20000 frames a batch, measured; the default is 16000
 CREATE_NO_WINDOW = 0x08000000
 
 
@@ -135,16 +140,22 @@ class Training:
         self.language = self.settings.get("language", "en")
         self.cmudict = place("dictionary", "dist/trial-train/cmudict/cmudict.dict")
         self.english_code = place("english_code", "dist/trial-train/code-en")
+        self.v2 = (self.project / "v2.ini").exists()
+        self.new = read_ini(self.project / "v2.ini")
+        if self.v2:
+            self.code = place("code_v2", "dist/trial-liltts/code-v2")
+            self.english_code = place("english_code_v2", "dist/trial-train/code-en-v2")
         self.log_path = self.project / "log.txt"
         self.halt = self.project / "PAUSE"
-        self.data = self.project / "data"
+        self.data = Path(self.new["data"]) if self.new.get("data") else self.project / "data"
         self.recordings = Path(self.settings.get("recordings", "") or self.project / "recordings")
         emotional = self.settings.get("emotional", "")
         self.emotional = Path(emotional) if emotional else None
         self.progress = {}              # stage -> [done, total]
         self.states = {}
         self.current, self.speed, self.message = "", 0.0, ""
-        self.stages = ["prepare", "align", "base"] + (["emotion"] if self.emotional else []) + ["head", "generator", "attach"]
+        self.stages = (["prepare", "align", "base"] + (["emotion"] if self.emotional else []) + ["head"]
+                       + (["flow"] if self.v2 else []) + ["generator", "attach"])
 
     def hours_open(self):
         """Read anew each time, so the hours can be changed while training runs."""
@@ -170,8 +181,11 @@ class Training:
     # ---- what is already there ------------------------------------------------------
 
     def check(self):
+        if self.v2 and self.emotional:
+            raise Failed("A v2 project cannot take an emotional set yet; leave that field empty.")
+        published = "vocoder.pt" if self.v2 else "base/last.pt"      # v2 learns its base voice from scratch
         for path, what in ((self.python, "the training environment"), (self.code / "src/liltts", "the liltts code"),
-                           (self.checkpoints / "base/last.pt", "the published checkpoints"),
+                           (self.checkpoints / published, "the published checkpoints"),
                            (self.checkpoints / "base/config.json", "the base configuration")):
             if not path.exists():
                 raise Failed(f"Missing {what}: {path}  (set the paths in {HERE / 'tools.ini'})")
@@ -204,7 +218,9 @@ class Training:
         if not named:
             raise Failed("The recordings lists are empty.")
         self.main_voice = named[0]
-        self.old_voices = list(base["voice_names"])
+        self.old_voices = [] if self.v2 else list(base["voice_names"])
+        if self.v2:
+            base.update(text_loops=3, prosody_loops=3, acoustic_voices=True)
         base["voice_names"] = self.old_voices + [v for v in named if v not in self.old_voices]
         if self.language == "en":
             symbols = subprocess.run([str(self.python), "-c", "from liltts.text import SYMBOLS; print(len(SYMBOLS))"],
@@ -224,9 +240,11 @@ class Training:
         return path
 
     def acoustic_target(self, stage):
-        published = 104000                          # the step of the checkpoint the base run starts from
-        target = published + self.number("base_steps", 104000)
+        target = self.first_step() + self.number("base_steps", 125000 if self.v2 else 104000)
         return target if stage == "base" else target + self.number("emotion_steps", 104000)
+
+    def first_step(self):
+        return 0 if self.v2 else 104000             # v1 continues the published checkpoint, at this step
 
     def measure(self):
         """Fill self.progress from the files on disk."""
@@ -236,7 +254,7 @@ class Training:
         self.progress["prepare"] = [min(prepared, rows), rows]
         aligned = self.data / "annotations/summary.json"
         self.progress["align"] = [rows if aligned.exists() else self.progress.get("align", [0])[0], rows]
-        first = 104000
+        first = self.first_step()
         for stage in ("base", "emotion"):
             if stage not in self.stages:
                 continue
@@ -244,8 +262,9 @@ class Training:
             done = last_step(self.project / "runs" / stage / "metrics.jsonl")
             self.progress[stage] = [min(max(0, done - first), added), added]
             first = self.acoustic_target(stage)
-        for stage, default, name in (("head", 20000, "head_steps"), ("generator", 20000, "generator_steps")):
-            total = self.number(name, default)
+        flow = (("flow", 40000, "flow_steps"),) if self.v2 else ()
+        for stage, default, name in (("head", 20000, "head_steps"), ("generator", 20000, "generator_steps")) + flow:
+            total = self.number(name, default) if stage != "flow" else int(self.new.get(name) or default)
             saved = read_ini(self.project / "runs" / stage / "progress.ini")
             done = int(saved.get("step", 0))
             live = re.findall(r'"progress": (\d+)', tail(self.project / "runs" / stage / "stage.log", 4000))
@@ -359,15 +378,23 @@ class Training:
             config = data / "config.json" if (data / "config.json").exists() else config
         arguments = ["-m", "liltts", "train", "--train", data / "annotations/train.jsonl",
                      "--validation", data / "annotations/validation.jsonl", "--config", config, "--output", run,
-                     "--steps", target, "--loss-weights", '{"loudness_variation": 2}', "--halt-file", self.halt,
+                     "--steps", target, "--halt-file", self.halt,
                      "--checkpoint-every", 500, "--report-every", 20, "--time-limit", 100000000]
+        if self.v2:                                  # the published v2 recipe, in batches that fit 12 GB
+            arguments += ["--frames-per-batch", int(self.new.get("frames") or 16000), "--batch-rows-limit", 64,
+                          "--learning-rate", "4e-4", "--max-parameters", 6000000, "--bf16", "--lazy-checks",
+                          "--milestone-every", 20000]
+            if self.new.get("adversarial_from"):     # the step the critics join at; huge: never
+                arguments += ["--adversarial-from", int(self.new["adversarial_from"])]
+        else:
+            arguments += ["--loss-weights", '{"loudness_variation": 2}']
         if stage == "emotion":
             arguments += ["--styles", data / "styles.json", "--focus", data / "focus.json"]
             if (data / "strengths.json").exists():
                 arguments += ["--strengths", data / "strengths.json"]
         if saved.exists():
             arguments += ["--resume", saved]
-        else:
+        elif not self.v2:
             origin = self.checkpoints / "base/last.pt" if stage == "base" else self.project / "runs/base/last.pt"
             arguments += ["--start-from", origin, "--other-data"]
             voices = json.loads(Path(config).read_text(encoding="utf-8"))["voice_names"]
@@ -395,20 +422,29 @@ class Training:
     def head(self):
         model, data = self.audio_inputs()
         arguments = [HERE / "stages/head.py", model, data, self.project / "runs/head",
-                     "--vocoder", self.checkpoints / "vocoder.pt", "--init", self.checkpoints / "head.pt",
+                     "--vocoder", self.checkpoints / "vocoder.pt",
+                     *(["--head-prosody", "own", "--bf16"] if self.v2 else ["--init", self.checkpoints / "head.pt"]),
                      "--steps", self.number("head_steps", 20000), "--halt-file", self.halt]
         if (data / "strengths.json").exists():
             arguments += ["--strengths", data / "strengths.json"]
         self.run("head", arguments, self.speed_of)
+
+    def flow(self):
+        model, data = self.audio_inputs()
+        self.run("flow", [HERE / "stages/flow.py", model, data, self.project / "runs/flow",
+                          "--mu", self.project / "runs/head/head.pt", "--small", "--steps", int(self.new.get("flow_steps") or 40000),
+                          "--halt-file", self.halt], self.speed_of)
 
     def generator(self):
         model, data = self.audio_inputs()
         with open(data / "annotations/train.jsonl", encoding="utf-8") as handle:
             voice = json.loads(handle.readline()).get("speaker") or self.main_voice
         arguments = [HERE / "stages/generator.py", model, data, self.project / "runs/generator",
-                     "--head", self.project / "runs/head/head.pt", "--vocoder", "384x8",
+                     *(["--flow", self.project / "runs/flow/flow.pt", "--head-prosody", "own", "--bf16"] if self.v2
+                       else ["--head", self.project / "runs/head/head.pt"]), "--vocoder", "384x8",
                      "--vocoder-init", self.checkpoints / "vocoder.pt", "--critics", self.checkpoints / "vocoder-critics.pt",
-                     "--mrd", 0.1, "--ssim", 1, "--gvar", 0.5, "--lr", "1e-4",
+                     "--mrd", 0.5 if self.v2 else 0.1, "--ssim", 0 if self.v2 else 1, "--gvar", 0 if self.v2 else 0.5,
+                     "--lr", "1e-4",
                      "--steps", self.number("generator_steps", 20000), "--voice", voice, "--halt-file", self.halt]
         if (data / "strengths.json").exists():
             arguments += ["--strengths", data / "strengths.json"]
@@ -420,11 +456,15 @@ class Training:
     def attach(self):
         model, _ = self.audio_inputs()
         self.run("attach", [self.code / "scripts/attach_generator.py", "--model", model,
-                            "--head", self.project / "runs/generator/head.pt",
+                            *(["--flow", self.project / "runs/flow/flow.pt"] if self.v2
+                              else ["--head", self.project / "runs/generator/head.pt"]),
                             "--vocoder", self.project / "runs/generator/vocoder.pt",
                             "--output", self.project / "output/voice.pt"], can_kill=True)
 
     # ---- the whole job --------------------------------------------------------------
+
+    def memory_needed(self):
+        return FREE_MEMORY_V2 if self.v2 else FREE_MEMORY_NEEDED
 
     def graphics_free(self):
         try:
@@ -455,7 +495,7 @@ class Training:
         """In a schedule nobody may be at the computer: try again instead of giving up."""
         self.say(f"Only {free} MB of graphics memory is free; waiting for the card.")
         next_look = 0
-        while free < FREE_MEMORY_NEEDED:
+        while free < self.memory_needed():
             if self.stop_requested():
                 raise Paused()
             if time.time() >= next_look:
@@ -473,8 +513,9 @@ class Training:
             finished = self.states.get(stage) == "done" or (goal and done >= goal)
             if stage in ("prepare", "align"):
                 finished = (self.data / "annotations/summary.json").exists()
-            if stage in ("head", "generator"):
-                finished = finished and (self.project / "runs" / stage / "head.pt").exists()
+            if stage in ("head", "flow", "generator"):
+                result = {"flow": "flow.pt", "generator": "vocoder.pt"}.get(stage, "head.pt")
+                finished = finished and (self.project / "runs" / stage / result).exists()
             if finished:
                 self.states[stage] = "done"
                 continue
@@ -483,9 +524,9 @@ class Training:
                 raise Paused()
             if stage in ON_GPU:
                 free = self.graphics_free()
-                if free < FREE_MEMORY_NEEDED and read_ini(self.project / "project.ini").get("schedule") == "1":
+                if free < self.memory_needed() and read_ini(self.project / "project.ini").get("schedule") == "1":
                     self.wait_for_memory(free)
-                elif free < FREE_MEMORY_NEEDED:
+                elif free < self.memory_needed():
                     raise Failed(f"Only {free} MB of graphics memory is free. Close the language model and other "
                                  f"programs that use the graphics card, then press Start.")
             self.states[stage] = "running"
