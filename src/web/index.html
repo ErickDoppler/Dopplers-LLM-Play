@@ -473,8 +473,9 @@ pre button.pvOpen{right:68px}
   <div class="field"><label>Noise filter</label><select id="hfNoise" title="How loud something must be to count as speech; hum below 150 Hz is always cut off"><option value="low">Low: quiet voice, quiet room</option><option value="">Medium</option><option value="high">High: noisy room</option></select></div>
   <label class="lift"><input type="checkbox" id="hfOnlyVoice"> <span id="hfOnlyVoiceText">Only a human voice (ignore barking and other noise)</span></label>
   <label class="lift"><input type="checkbox" id="hfSpeak"> Read answers aloud</label>
-  <div class="field"><label>Voice engine</label><select id="hfEngine" title="What reads the answers"><option value="liltts">Ukrainian with emotions, Windows for English</option><option value="windows">Windows voices only</option></select></div>
+  <div class="field"><label>Voice engine</label><select id="hfEngine" title="What reads the answers"><option value="liltts">Own voices: Ukrainian with moods, English</option><option value="windows">Windows voices only</option></select></div>
   <div class="field"><label>Voice</label><select id="hfVoice" title="Automatic picks a man's or a woman's voice to suit the character"></select><button type="button" id="hfTry">Hear it</button></div>
+  <div class="field" id="hfEnRow"><label>English voice</label><select id="hfVoiceEn" title="Automatic picks a man's or a woman's voice to suit the character"></select></div>
   <div class="field" id="hfMoodRow"><label>Mood</label><select id="hfMood" title="Automatic chooses for each sentence from its words and punctuation"><option value="">Automatic (by the sentence)</option><option>neutral</option><option>happy</option><option>excited</option><option>curious</option><option>surprised</option><option>thoughtful</option><option>sad</option><option>annoyed</option><option>angry</option><option>sarcastic</option><option>whispers</option><option>shouting</option><option>laughing</option></select></div>
   <div class="meta">Say the name, then your words. While it listens you need no name; after a long task say &ldquo;read it&rdquo; to hear the whole answer, say &ldquo;goodbye&rdquo; to end, &ldquo;stop&rdquo; to stop an answer, &ldquo;new chat&rdquo; or &ldquo;repeat&rdquo;. Speech is read on this PC; nothing is recorded to disk.</div>
   <label class="lift"><input type="checkbox" id="adult"> 18+: allow adult and naughty talk (off: characters steer clear of anything sexual)</label>
@@ -2266,15 +2267,32 @@ function hfAuto(voices) {
 let ttsWorker = null, ttsSound = null, ttsAsked = 0;
 const ttsWaiting = new Map();
 const hfTtsThere = () => !!(state && state.tts);
-// the Ukrainian voice reads Ukrainian unless "Windows voices only" was chosen; English is always a Windows voice
+// the app's own voices read their language unless "Windows voices only" was chosen; other languages are Windows voices
 const hfUkrainian = () => store.get("hf:engine") !== "windows" && hfTtsThere();
-function hfSynth(text, voice, style) {
+const hfEnglishThere = () => !!(state && state.tts_en);
+const hfEnglish = () => store.get("hf:engine") !== "windows" && hfEnglishThere() && store.get("hf:voiceEn") !== "windows";
+let hfEnList = null;                        // the English voices that came with the model
+async function hfEnVoices() {
+  if (!hfEnList) { const r = await fetch("/tts/en/voice.json"); hfEnList = (await r.json()).voices; }
+  return hfEnList;
+}
+async function hfEnVoice() {
+  const all = await hfEnVoices(), c = (state && state.character) || {}, chosen = all.find(v => v.name === store.get("hf:voiceEn"));
+  if (chosen) return chosen.name;
+  const fit = all.filter(v => v.man === (c.voice === "male")), from = fit.length ? fit : all;
+  return from[[...String(c.id || "")].reduce((n, x) => n + x.charCodeAt(0), 0) % from.length].name;
+}
+function hfWarm() {                         // loads the models before they are needed
+  if (hfUkrainian()) hfSynth("", "", "", "uk").catch(() => {});
+  if (hfEnglish()) hfSynth("", "", "", "en").catch(() => {});
+}
+function hfSynth(text, voice, style, lang) {
   if (!ttsWorker) {
     ttsWorker = new Worker("/tts/worker.js");
     ttsWorker.onmessage = e => { const w = ttsWaiting.get(e.data.id); ttsWaiting.delete(e.data.id); if (w) e.data.error ? w.no(new Error(e.data.error)) : w.yes(e.data.audio); };
     ttsWorker.onerror = () => { for (const w of ttsWaiting.values()) w.no(new Error("the voice could not start")); ttsWaiting.clear(); ttsWorker.terminate(); ttsWorker = null; };
   }
-  return new Promise((yes, no) => { const id = ++ttsAsked; ttsWaiting.set(id, { yes, no }); ttsWorker.postMessage({ id, text, voice, style }); });
+  return new Promise((yes, no) => { const id = ++ttsAsked; ttsWaiting.set(id, { yes, no }); ttsWorker.postMessage({ id, text, voice, style, lang }); });
 }
 // the mood of a sentence, from its words and punctuation
 function hfMoodOf(s) {
@@ -2299,19 +2317,20 @@ function hfPieces(text) {
   }
   return out;
 }
-async function hfSayUk(clean) {
+async function hfSayOwn(clean, lang) {
   hfHush();
   const sources = [], c = (state && state.character) || {};
   let stopped = false;
   const u = hfUtter = { text: clean.slice(0, 3000), stop: () => { stopped = true; for (const s of sources) { try { s.stop(); } catch (e) {} } } };
   hfSaid = u.text; hfSaidAt = performance.now(); hfSpeaking = true;
-  const voice = store.get("hf:voiceUk") || (c.voice === "male" ? "Boyd" : "Siren"), mood = store.get("hf:mood");
+  const mood = store.get("hf:mood");
   try {
+    const voice = lang === "en" ? await hfEnVoice() : store.get("hf:voiceUk") || (c.voice === "male" ? "Boyd" : "Siren");
     if (!ttsSound) ttsSound = new AudioContext();
     await ttsSound.resume();
     let next = 0;
     for (const piece of hfPieces(u.text)) {
-      const audio = await hfSynth(piece, voice, mood || hfMoodOf(piece));
+      const audio = await hfSynth(piece, voice, lang === "en" ? "" : mood || hfMoodOf(piece), lang);
       if (stopped || u !== hfUtter) return;
       if (!audio.length) continue;
       const peak = audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
@@ -2325,7 +2344,7 @@ async function hfSayUk(clean) {
       sources.push(s);
     }
     while (!stopped && u === hfUtter && ttsSound.currentTime < next) await new Promise(r => setTimeout(r, 150));
-  } catch (e) { hfTell("The Ukrainian voice failed: " + e.message); }
+  } catch (e) { hfTell("The " + (lang === "en" ? "English" : "Ukrainian") + " voice failed: " + e.message); }
   hfSpoke(u);
 }
 // ы, э, ъ and ё are letters Russian has and Ukrainian has not
@@ -2334,14 +2353,14 @@ const hfRussianLetters = /[ыэъё]/i;
 const hfNotRussian = text => !hfRussianLetters.test(text) ? text : !/[іїєґ]/i.test(text) ? "" :
   text.split(/(?<=[.!?…])\s+|\n+/).filter(s => !hfRussianLetters.test(s)).join(" ");
 function hfSay(answer, again) {
-  if (!window.speechSynthesis || (!again && store.get("hf:speak") === "off")) return;
+  if ((!window.speechSynthesis && !hfEnglish() && !hfUkrainian()) || (!again && store.get("hf:speak") === "off")) return;
   let clean = answer.replace(/```[\s\S]*?```/g, ". ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_#`>|~]/g, "").replace(/\p{Extended_Pictographic}/gu, "").trim();
   if (clean && hfNoRussian()) { clean = hfNotRussian(clean).trim(); if (!clean) { hfTell("That answer is in Russian and is not read out \u2014 it is on the screen"); return; } }
   const lang = hfLangOf(clean);
-  const voices = speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang));
+  const voices = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith(lang)) : [];
   const voice = voices.find(v => v.name === store.get("hf:voice")) || hfAuto(voices);
   if (!clean) return;
-  if (lang === "uk" && hfUkrainian()) { hfSayUk(clean); return; }
+  if (lang === "uk" && hfUkrainian() || lang === "en" && hfEnglish()) { hfSayOwn(clean, lang); return; }
   if (!voice) { hfTell("No " + ({ uk: "Ukrainian", ru: "Russian", en: "English" })[lang] + " voice on this PC \u2014 the answer is on the screen"); return; }
   hfHush();
   const u = hfUtter = new SpeechSynthesisUtterance(clean.slice(0, 3000));       // kept, or its end may never be told
@@ -2364,7 +2383,7 @@ async function hfStart() {
     source.connect(node); node.connect(ctx.destination);
     scopeOn(ctx, source);
     vadStart();
-    if (hfUkrainian()) hfSynth("", "", "").catch(() => {});       // the voice too
+    hfWarm();                                                     // the voices too
     post("/api/voice?warm=1", new Blob([]), true).catch(() => {});       // the speech model is loaded before the first words
     node.onaudioprocess = x => hfFrame(x.inputBuffer.getChannelData(0));
     hfNote = "";
@@ -2440,7 +2459,8 @@ $("hfOn").onchange = () => hfSet($("hfOn").checked);
 $("hfWindow").onchange = () => { store.set("hf:window", $("hfWindow").value); if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000; };
 $("hfSpeak").onchange = () => { store.set("hf:speak", $("hfSpeak").checked ? "" : "off"); if (!$("hfSpeak").checked) hfHush(); };
 $("hfVoice").onchange = () => store.set(hfUkrainian() ? "hf:voiceUk" : "hf:voice", $("hfVoice").value);
-$("hfEngine").onchange = () => { hfHush(); store.set("hf:engine", $("hfEngine").value); hfVoices(); if (hfUkrainian()) hfSynth("", "", "").catch(() => {}); };
+$("hfEngine").onchange = () => { hfHush(); store.set("hf:engine", $("hfEngine").value); hfVoices(); hfWarm(); };
+$("hfVoiceEn").onchange = () => { store.set("hf:voiceEn", $("hfVoiceEn").value); hfSay("Hello! This is how I sound.", true); };
 $("hfMood").onchange = () => store.set("hf:mood", $("hfMood").value);
 $("hfTry").onclick = () => hfSay(hfUkrainian() && $("speech_lang").value !== "en" ? "Привіт! Ось так я звучу. А тобі подобається?" : ({ uk: "Привіт! Ось так я звучу.", ru: "Привет! Вот так я звучу." })[$("speech_lang").value] || "Hello! This is how I sound.", true);
 $("hfNoise").onchange = () => store.set("hf:noise", $("hfNoise").value);
@@ -2455,11 +2475,21 @@ function hfVoices() {
   const add = (value, text) => { const o = el("option", "", text); o.value = value; box.append(o); };
   add("", "Automatic (by character)");
   const uk = hfUkrainian(), engine = $("hfEngine");
-  engine.options[0].disabled = !hfTtsThere(); engine.options[0].text = "Ukrainian with emotions, Windows for English" + (hfTtsThere() ? "" : ": download it under Models");
-  engine.value = uk ? "liltts" : "windows"; $("hfMoodRow").hidden = !uk; $("hfMood").value = store.get("hf:mood") || "";
+  const own = hfTtsThere() || hfEnglishThere(), chosen = store.get("hf:engine") !== "windows" && own;
+  engine.options[0].disabled = !own; engine.options[0].text = "Own voices: Ukrainian with moods, English" + (own ? "" : ": download them under Models");
+  engine.value = chosen ? "liltts" : "windows"; hfEnRows(chosen && hfEnglishThere()); $("hfMoodRow").hidden = !uk; $("hfMood").value = store.get("hf:mood") || "";
   if (uk) { add("Siren", "Siren (woman)"); add("Boyd", "Boyd (man)"); }
   else for (const v of window.speechSynthesis ? speechSynthesis.getVoices().filter(v => v.localService && !(hfNoRussian() && v.lang.toLowerCase().startsWith("ru"))) : []) add(v.name, v.name + " (" + v.lang + ")");
   box.value = store.get(uk ? "hf:voiceUk" : "hf:voice") || "";
+}
+async function hfEnRows(shown) {
+  $("hfEnRow").hidden = !shown;
+  if (!shown) return;
+  const all = await hfEnVoices(), box = $("hfVoiceEn"); box.textContent = "";
+  for (const [value, text] of [["", "Automatic (by character)"], ...all.map(v => [v.name, v.name]), ["windows", "Windows voice"]]) {
+    const o = el("option", "", text); o.value = value; box.append(o);
+  }
+  box.value = store.get("hf:voiceEn") || "";
 }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { hfVoices(); if (state && state.setup && !$("downloads").closest("[hidden]")) renderDownloads(); };
 hfVoices();

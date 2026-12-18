@@ -10,6 +10,7 @@
 102 RCDATA "icons/favicon.png"
 103 RCDATA "web/tts-worker.js"
 104 RCDATA "web/vad-worker.js"
+105 RCDATA "web/en-frontend.js"
 
 1 VERSIONINFO
 FILEVERSION PLAY_VERSION_NUMBERS

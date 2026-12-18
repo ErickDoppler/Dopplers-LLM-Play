@@ -66,3 +66,13 @@ These are downloads, not part of the repository: a Python 3.12 environment with
 `skypro1111/liltts` on Hugging Face, and `facebook/wav2vec2-lv-60-espeak-cv-ft` in `hf_home`.
 
 `stages/` holds copies of two liltts scripts (Apache-2.0), changed so that they can be resumed.
+
+## Using the finished English voice in the app
+
+```
+dist\trial-train\venv\Scripts\python.exe trainer\export_voice.py training\my-voice dist\MODEL\liltts-en "L1088=Emma (woman)" "L6147=Grace (woman)" "L6209=Jack (man)" "L8088=Henry (man)"
+```
+
+Each pair is a voice of the model and the name the app shows; "(man)" in the name makes it a man's voice. Copy the
+`liltts-en` folder into the app's `MODEL` folder. The app reads English with `src/web/en-frontend.js`, which has to read a
+text the same way as `english/english.py`.

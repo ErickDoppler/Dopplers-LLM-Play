@@ -9,7 +9,7 @@ endif()
 # third_party/webview2 holds the Microsoft.Web.WebView2 NuGet package (header and loader DLL).
 file(GLOB_RECURSE PLAY_SRC CONFIGURE_DEPENDS src/*.cpp)
 add_executable(DopplersLLMPlay WIN32 ${PLAY_SRC} src/app.rc)
-set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/web/tts-worker.js ${CMAKE_SOURCE_DIR}/src/web/vad-worker.js ${CMAKE_SOURCE_DIR}/src/version.h
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/web/tts-worker.js ${CMAKE_SOURCE_DIR}/src/web/vad-worker.js ${CMAKE_SOURCE_DIR}/src/web/en-frontend.js ${CMAKE_SOURCE_DIR}/src/version.h
              ${CMAKE_SOURCE_DIR}/src/icons/app.ico ${CMAKE_SOURCE_DIR}/src/icons/favicon.png)
 target_include_directories(DopplersLLMPlay PRIVATE src)
 target_include_directories(DopplersLLMPlay SYSTEM PRIVATE third_party/webview2/build/native/include)

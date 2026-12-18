@@ -83,6 +83,13 @@ bool ttsReady() {
     for (const char* f : kTtsFiles) if (!sys::exists(ttsFile(f))) return false;
     return true;
 }
+// the English voice (trained with trainer\, made by trainer\export_voice.py): in MODEL\liltts-en, run by the same ONNX Runtime
+const char* const kEnFiles[] = {"model.onnx", "voice.json", "cmudict.dict.gz"};
+std::string enFile(const std::string& name) { return sys::join(sys::join(sys::modelDir(), "liltts-en"), name); }
+bool enReady() {
+    for (int i = 0; i < 3; ++i) if (!sys::exists(ttsFile(kTtsFiles[i])) || !sys::exists(enFile(kEnFiles[i]))) return false;
+    return true;
+}
 // the speech detector: its model, run by the same ONNX Runtime files as the voice
 std::string vadFile() { return sys::join(sys::join(sys::modelDir(), "vad"), "silero_vad.onnx"); }
 bool vadReady() {
@@ -434,6 +441,13 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             if (mem) { reply(s, 200, type, std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
         }
         std::string data;
+        if (name == "en-frontend.js") {
+            HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(105), (LPCWSTR)RT_RCDATA);
+            HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
+            if (mem) { reply(s, 200, "text/javascript; charset=utf-8", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
+        }
+        for (const char* f : kEnFiles)
+            if (name == std::string("en/") + f && sys::readFile(enFile(f), data)) { reply(s, 200, type, data); return; }
         if (name == "vad.js") {
             HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(104), (LPCWSTR)RT_RCDATA);
             HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
@@ -514,7 +528,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         me["desktop"] = desktop; me["anonymous"] = st.str("anonymous") != "off";
         j["me"] = me;
         if (!guest) j["voice"] = voice::ready();
-        if (desktop) { j["tts"] = ttsReady(); j["vad"] = vadReady(); }
+        if (desktop) { j["tts"] = ttsReady(); j["tts_en"] = enReady(); j["vad"] = vadReady(); }
         j["engine"] = engineJson(desktop, guest);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
         if (desktop && browser::available() && Settings::get().str("browser") != "off") j["browser"] = browser::state();

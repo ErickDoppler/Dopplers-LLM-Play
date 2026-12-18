@@ -232,6 +232,10 @@ woman's voice (the `voice:` line in DATA\personas) from the voices Windows has f
 Ukrainian answers are read by **Ukrainian with emotions**, an engine of its own ([liltts](https://github.com/skypro1111/liltts), the voices Siren and Boyd,
 in the release package): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; English and other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
 
+**An English voice of the app's own** is used when its files are in `MODEL\liltts-en` (not part of the release package yet):
+four voices, two women and two men, chosen under **English voice**. You make it with the Voice Trainer in `trainer\` and
+`trainer\export_voice.py`; without it English stays with Windows voices.
+
 **Also answers to** (Settings > Characters) takes other words that call the chosen character, separated by commas, such as
 "Silverhand, Hey rocker boy, choomba". What you say is sent after about two seconds of quiet, longer when the sentence is plainly
 unfinished; **Waits for pause** makes that shorter or longer.
