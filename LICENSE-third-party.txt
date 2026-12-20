@@ -5,7 +5,7 @@ ONNX Runtime Web (MODEL\liltts\ort*): Copyright (c) Microsoft Corporation. MIT l
 Silero VAD (MODEL\vad): Copyright (c) 2020-present Silero Team. MIT licence.
 liltts voice model (MODEL\liltts\model.onnx, stress.bin.gz): by skypro1111, https://huggingface.co/skypro1111/liltts. MIT licence.
 liltts text reader (MODEL\liltts\uk-frontend.js): by skypro1111, https://github.com/skypro1111/liltts. Apache licence 2.0.
-English voice (MODEL\liltts-en): a liltts voice trained further on LibriTTS-R (CC BY 4.0), with the CMU
+English voice (MODEL\liltts-en): a liltts voice trained on speech made with Kokoro-82M (Apache 2.0), with the CMU
 Pronouncing Dictionary (BSD 2-clause). Its NOTICE.txt lies beside it.
 
 ==== MIT licence ====

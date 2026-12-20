@@ -33,8 +33,9 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
    Settings > Characters chooses who answers, children's characters included.
    A speech detector keeps barking and other noise from counting as speech, in hands-free talk and with the microphone
    button. A recording made with the button ends when you stop talking and is sent, if the message box was empty.
-   In hands-free talk, Ukrainian answers are spoken with emotions, and English ones by the app's own voices: two
-   women and two men. Both are in the package. A Windows voice can be chosen instead under Settings > Characters.
+   In hands-free talk, Ukrainian answers are spoken with emotions, and English ones by the app's own voices: four
+   women and two men. Both are in the package. A Windows voice can be chosen instead under Settings > Characters,
+   where each character's speed and pitch are set too, and words can be given a pronunciation.
    The headphones button is hands-free talk: say the character's name (Nova by default), then speak.
    Settings > Local API lets other programs on this PC use the model (OpenAI-compatible).
 5. In the chat, "/image your description" sends your words straight to the picture generator.

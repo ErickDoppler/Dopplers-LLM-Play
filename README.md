@@ -233,9 +233,9 @@ Ukrainian answers are read by **Ukrainian with emotions**, an engine of its own 
 in the release package): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
 
 **English answers are read by the app's own voices** too (`MODEL\liltts-en`, in the release package, or the download
-"Spoken answers: English voice"): four voices, two women and two men, chosen under **English voice**, where **Windows voice**
-is also offered. They were made with the Voice Trainer in `trainer\` and `trainer\export_voice.py`, from LibriTTS-R
-recordings (CC BY 4.0). Without the files English is read by a Windows voice.
+"Spoken answers: English voice"): six voices, four women and two men, chosen under **English voice**, where **Windows voice**
+is also offered. They were made with the Voice Trainer in `trainer\` and `trainer\export_voice.py`, from speech made with
+[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), not from recordings of real people. Without the files English is read by a Windows voice.
 
 **Speaks** and **Pitch** (Settings > Characters) set how fast and how high the chosen character is read, with its own
 voices and with Windows voices; a character's file can give its own starting point (`speed:`, `pitch:` in semitones).
