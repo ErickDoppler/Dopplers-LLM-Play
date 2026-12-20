@@ -172,12 +172,12 @@ std::vector<Pack> catalog() {
         v.push_back(p);
     }
     {
-        // trained for this app (trainer\) and attached to its release; the runtime files are the Ukrainian voice's
+        // trained for this app (trainer\), published as a release of liltts-english; the runtime files are the Ukrainian voice's
         Pack p; p.id = "voice-en"; p.label = "Spoken answers: English voice"; p.card = 1;
         p.note = "A liltts voice trained on speech made with Kokoro-82M (Apache-2.0), four women and two men, with ONNX Runtime Web "
                  "by Microsoft (MIT). Runs on the processor.";
         const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-        const std::string en = "https://github.com/ErickDoppler/Dopplers-LLM-Play/releases/download/v0.11.0/english-voice-";
+        const std::string en = "https://github.com/ErickDoppler/liltts-english/releases/download/v2.0/english-v2-";
         p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
                    {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
                    {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
