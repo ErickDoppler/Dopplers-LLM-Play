@@ -1,10 +1,10 @@
 Software by others that comes in this package or that the app downloads for voice
 
-whisper.cpp and ggml (DATA\whisper): Copyright (c) 2023-2026 The ggml authors. MIT licence.
-ONNX Runtime Web (MODEL\liltts\ort*): Copyright (c) Microsoft Corporation. MIT licence.
+whisper.cpp and ggml (built into the app, for voice input): Copyright (c) 2023-2026 The ggml authors. MIT licence.
 Silero VAD (MODEL\vad): Copyright (c) 2020-present Silero Team. MIT licence.
 liltts voice model (MODEL\liltts\model.onnx, stress.bin.gz): by skypro1111, https://huggingface.co/skypro1111/liltts. MIT licence.
-liltts text reader (MODEL\liltts\uk-frontend.js): by skypro1111, https://github.com/skypro1111/liltts. Apache licence 2.0.
+liltts Ukrainian text reader (built into the app, rewritten in C++ from web/uk-frontend.js): by skypro1111,
+https://github.com/skypro1111/liltts. Apache licence 2.0.
 English voice (MODEL\liltts-en): a liltts voice trained on speech made with Kokoro-82M (Apache 2.0), with the CMU
 Pronouncing Dictionary (BSD 2-clause). Its NOTICE.txt lies beside it.
 

@@ -6,6 +6,9 @@
 #include <vector>
 
 namespace pdf {
+
+// unpacks deflate data (with or without a zlib header)
+std::string unpack(const std::string& packed);
 // data: the whole file. pages: UTF-8, one entry per page (empty for a page without text)
 bool text(const std::string& data, std::vector<std::string>& pages, std::string& err);
 }

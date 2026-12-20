@@ -141,61 +141,37 @@ std::vector<Pack> catalog() {
         v.push_back(p);
     }
     {
-        Pack p; p.id = "voice-engine"; p.label = "Voice input: speech engine (runs on the processor)"; p.zip = true; p.card = 1;
-        p.note = "whisper.cpp by ggml-org (MIT licence). Needed with the speech model below.";
-        p.files = {{"https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip", "whisper-bin-x64.zip", 9168428ull,
-                    "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b", "whisper"}};
-        p.proof = {"whisper\\whisper-cli.exe"};
-        v.push_back(p);
-    }
-    {
         Pack p; p.id = "voice-model"; p.label = "Voice input: speech model for English, Ukrainian and many more (Whisper large-v3-turbo)"; p.card = 1;
         p.note = "Speech recognition model by OpenAI (MIT licence), in ggml-org's smaller form. Many languages.";
         p.files = {{"https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
                     "whisper\\ggml-large-v3-turbo-q5_0.bin", 574041195ull, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"}};
-        p.needs = {"voice-engine"};
         v.push_back(p);
     }
     {
         Pack p; p.id = "voice-uk"; p.label = "Spoken answers: Ukrainian voice with emotions"; p.card = 1;
-        p.note = "liltts by skypro1111 (code Apache-2.0, voice MIT) with ONNX Runtime Web by Microsoft (MIT). Two voices, "
-                 "runs on the processor. A small new project: it can misread rare words and names.";
-        const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+        p.note = "liltts by skypro1111 (voice MIT), from Hugging Face. Two voices, runs on the processor. "
+                 "A small new project: it can misread rare words and names.";
         const std::string hf = "https://huggingface.co/skypro1111/liltts/resolve/ce549561227aea2e02ec9eb8b529867eaeb909fc/";
-        p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
-                   {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
-                   {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
-                   {"https://raw.githubusercontent.com/skypro1111/liltts/679f22ac48225be2fbe63679fedc787069eddf68/web/uk-frontend.js",
-                    "liltts\\uk-frontend.js", 48972ull, "10c9b5427fb7b9402e82b98424de54bc2b8322ca1dbe3a8730290fcb4267b3a9"},
-                   {hf + "onnx/model.onnx", "liltts\\model.onnx", 73881244ull, "3d9bee19a763b4570ff97a60679fa3939d8b91e95bd2763a12da9b0248d630f8"},
+        p.files = {{hf + "onnx/model.onnx", "liltts\\model.onnx", 73881244ull, "3d9bee19a763b4570ff97a60679fa3939d8b91e95bd2763a12da9b0248d630f8"},
                    {hf + "web/stress.bin.gz", "liltts\\stress.bin.gz", 5360957ull, "49c4f452e063183c12859caf546d447ddd9268a83146a974c0f2205858cd3e39"}};
         v.push_back(p);
     }
     {
-        // trained for this app (trainer\), published as a release of liltts-english; the runtime files are the Ukrainian voice's
+        // trained for this app (trainer\), published in liltts-english on Hugging Face
         Pack p; p.id = "voice-en"; p.label = "Spoken answers: English voice"; p.card = 1;
-        p.note = "A liltts voice trained on speech made with Kokoro-82M (Apache-2.0), four women and two men, with ONNX Runtime Web "
-                 "by Microsoft (MIT). Runs on the processor.";
-        const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-        const std::string en = "https://github.com/ErickDoppler/liltts-english/releases/download/v2.0/english-v2-";
-        p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
-                   {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
-                   {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
-                   {en + "model.onnx", "liltts-en\\model.onnx", 96134051ull, "87c6080fdfbac3c7aafb66bd4c270866e3813f8bdf43401747385f389fb9069d"},
-                   {en + "voice.json", "liltts-en\\voice.json", 1315ull, "c5141ab0670905910138bbf822dd90ed6ba33fb1ddda0dc0136b8324f2dfbf38"},
+        p.note = "A liltts voice trained on speech made with Kokoro-82M (Apache-2.0), four women and two men, from Hugging Face. "
+                 "Runs on the processor.";
+        const std::string en = "https://huggingface.co/erickdoppler/liltts-english/resolve/f46dc80c4ccb3dd4e0b3d3850e7735e7d2acc516/v2/";
+        p.files = {{en + "model.onnx", "liltts-en\\model.onnx", 96134051ull, "87c6080fdfbac3c7aafb66bd4c270866e3813f8bdf43401747385f389fb9069d"},
+                   {en + "voices.json", "liltts-en\\voices.json", 1325ull, "e8346df30b8a8fce04ca265ad8c838004fda895e32b695117c50d6328eceb093"},
                    {en + "cmudict.dict.gz", "liltts-en\\cmudict.dict.gz", 915076ull, "8267bf3410b37caaf44748dd27110dd7cdb36d42a01ac0dd64193bb7a4ae7c41"},
-                   {en + "NOTICE.txt", "liltts-en\\NOTICE.txt", 2621ull, "e9932ad7a9deae08e89346f71d605b187295229deb9dc957a23e75d3e95a95ca"}};
+                   {en + "NOTICE.txt", "liltts-en\\NOTICE.txt", 2559ull, "fe572f54dff7d0d12c38e6b254d8d96a7d524811516da2ff7fd6a851aa4ea59f"}};
         v.push_back(p);
     }
     {
-        // the three runtime files are the Ukrainian voice's too: they are fetched once
         Pack p; p.id = "voice-filter"; p.label = "Voice input: speech detector (ignores barking and other noise)"; p.card = 1;
-        p.note = "Silero VAD by the Silero team (MIT) with ONNX Runtime Web by Microsoft (MIT). Runs on the processor.";
-        const std::string ort = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-        p.files = {{ort + "ort.wasm.min.js", "liltts\\ort.wasm.min.js", 49026ull, "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4"},
-                   {ort + "ort-wasm-simd-threaded.mjs", "liltts\\ort-wasm-simd-threaded.mjs", 24618ull, "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8"},
-                   {ort + "ort-wasm-simd-threaded.wasm", "liltts\\ort-wasm-simd-threaded.wasm", 11246032ull, "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea"},
-                   {"https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx",
+        p.note = "Silero VAD by the Silero team (MIT), from Hugging Face. Runs on the processor.";
+        p.files = {{"https://huggingface.co/deepghs/silero-vad-onnx/resolve/193243f7d961b15e6de789d3f90cb0ee867e7b62/silero_vad.onnx",
                     "vad\\silero_vad.onnx", 2327524ull, "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"}};
         v.push_back(p);
     }

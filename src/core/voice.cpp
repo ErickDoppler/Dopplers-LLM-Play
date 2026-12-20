@@ -1,17 +1,20 @@
 #include "core/voice.h"
 #include "core/settings.h"
 #include "util/sys.h"
-#include <winsock2.h>
+#include "whisper.h"
 #include <windows.h>
-#include <winhttp.h>
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <mutex>
+#include <vector>
 
 namespace voice {
 namespace {
 std::mutex g_one;                                  // one recording at a time: it takes all the threads it gets
-std::string engine() { return sys::join(sys::dataDir(), "whisper\\whisper-cli.exe"); }
 std::string model() { return sys::join(sys::modelDir(), "whisper\\ggml-large-v3-turbo-q5_0.bin"); }
+// whisper.cpp is built into the app for processors with AVX2
+bool processorFits() { return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma"); }
 
 int threads() {
     SYSTEM_INFO si; GetSystemInfo(&si);
@@ -24,87 +27,91 @@ std::string listeningModel() {
     return "ggml-large-v3-turbo-q5_0.bin";
 }
 
-// whisper-server with the model loaded, on this PC only; it ends with the program
-struct Resident { HANDLE process = nullptr, job = nullptr; int port = 0; std::string model; } g_res;
+void quiet(ggml_log_level level, const char* text, void*) {
+    if (level == GGML_LOG_LEVEL_ERROR) sys::log("voice: " + sys::trim(text));
+}
+// the file is opened here: whisper's own way of opening it does not take every letter a folder name may have
+whisper_context* load(const std::string& name) {
+    static const bool once = [] { whisper_log_set(quiet, nullptr); ggml_log_set(quiet, nullptr); return true; }();
+    (void)once;
+    FILE* f = _wfopen(sys::widen(sys::join(sys::modelDir(), "whisper\\" + name)).c_str(), L"rb");
+    if (!f) return nullptr;
+    whisper_model_loader from{};
+    from.context = f;
+    from.read = [](void* c, void* out, size_t n) { return fread(out, 1, n, (FILE*)c); };
+    from.eof = [](void* c) { return feof((FILE*)c) != 0; };
+    from.close = [](void* c) { fclose((FILE*)c); };
+    whisper_context_params p = whisper_context_default_params();
+    p.use_gpu = false;                              // the graphics card stays with the language model
+    whisper_context* ctx = whisper_init_with_params(&from, p);
+    if (!ctx) sys::log("voice: the speech model could not be loaded: " + name);
+    return ctx;
+}
+
+// the model kept loaded while hands-free talk is on
+struct Resident { whisper_context* ctx = nullptr; std::string model; } g_res;
 
 void residentStop() {
-    if (g_res.process) { TerminateProcess(g_res.process, 0); WaitForSingleObject(g_res.process, 3000); CloseHandle(g_res.process); }
-    if (g_res.job) CloseHandle(g_res.job);
+    if (g_res.ctx) whisper_free(g_res.ctx);
     g_res = Resident();
-}
-bool listensAt(int port) {
-    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s == INVALID_SOCKET) return false;
-    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons((u_short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    const bool ok = connect(s, (sockaddr*)&a, sizeof a) == 0;
-    closesocket(s);
-    return ok;
-}
-int freePort() {
-    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s == INVALID_SOCKET) return 0;
-    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    int size = sizeof a, port = 0;
-    if (bind(s, (sockaddr*)&a, sizeof a) == 0 && getsockname(s, (sockaddr*)&a, &size) == 0) port = ntohs(a.sin_port);
-    closesocket(s);
-    return port;
 }
 bool residentStart() {
     const std::string use = listeningModel();
-    if (g_res.process && g_res.model == use && WaitForSingleObject(g_res.process, 0) == WAIT_TIMEOUT) return true;
+    if (g_res.ctx && g_res.model == use) return true;
     residentStop();
-    const std::string dir = sys::join(sys::dataDir(), "whisper"), exe = sys::join(dir, "whisper-server.exe");
-    const int port = freePort();
-    if (!port || !sys::exists(exe)) return false;
-    std::wstring line = L"\"" + sys::widen(exe) + L"\" " + sys::widen("-m \"..\\..\\MODEL\\whisper\\" + use + "\" -l auto -ac 512 -bs 1 -bo 1 -t " +
-                        std::to_string(threads()) + " --host 127.0.0.1 --port " + std::to_string(port));
-    STARTUPINFOW si{}; si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, &line[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, sys::widen(dir).c_str(), &si, &pi)) return false;
-    g_res.job = CreateJobObjectW(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
-    limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    SetInformationJobObject(g_res.job, JobObjectExtendedLimitInformation, &limit, sizeof limit);
-    AssignProcessToJobObject(g_res.job, pi.hProcess);
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
-    g_res.process = pi.hProcess; g_res.port = port; g_res.model = use;
-    for (int i = 0; i < 300; ++i) {                 // it answers once the model is in
-        if (listensAt(port)) return true;
-        if (WaitForSingleObject(g_res.process, 100) != WAIT_TIMEOUT) break;
+    g_res.ctx = load(use);
+    if (g_res.ctx) g_res.model = use;
+    return g_res.ctx != nullptr;
+}
+
+// the samples of the page's recordings: 16 kHz, one channel, 16 bits
+bool samplesOf(const std::string& wav, std::vector<float>& out) {
+    auto word = [&](size_t at, int bytes) { unsigned v = 0; for (int i = 0; i < bytes; i++) v |= (unsigned)(unsigned char)wav[at + i] << (8 * i); return v; };
+    if (wav.size() < 44 || wav.compare(0, 4, "RIFF") != 0 || wav.compare(8, 4, "WAVE") != 0) return false;
+    bool right = false;
+    for (size_t at = 12; at + 8 <= wav.size();) {
+        const size_t size = word(at + 4, 4), body = at + 8;
+        if (wav.compare(at, 4, "fmt ") == 0 && size >= 16 && body + 16 <= wav.size())
+            right = word(body, 2) == 1 && word(body + 2, 2) == 1 && word(body + 4, 4) == 16000 && word(body + 14, 2) == 16;
+        else if (wav.compare(at, 4, "data") == 0) {
+            const size_t n = std::min(size, wav.size() - body) / 2;
+            out.resize(n);
+            for (size_t i = 0; i < n; i++) out[i] = (float)(short)word(body + 2 * i, 2) / 32768.f;
+            return right;
+        }
+        at = body + size + (size & 1);
     }
-    sys::log("voice: whisper-server did not start");
-    residentStop();
     return false;
 }
-bool residentRead(const std::string& wav, const std::string& language, const std::string& prompt, std::string& out) {
-    const std::string mark = "----dlp" + sys::randomHex(8);
-    std::string body = "--" + mark + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n" + wav + "\r\n";
-    auto field = [&](const char* name, const std::string& value) {
-        body += "--" + mark + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
-    };
-    field("response_format", "text");
-    field("language", language);
-    if (!prompt.empty()) field("prompt", prompt);
-    body += "--" + mark + "--\r\n";
-    HINTERNET session = WinHttpOpen(L"DopplersLLMPlay", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0);
-    HINTERNET link = session ? WinHttpConnect(session, L"127.0.0.1", (INTERNET_PORT)g_res.port, 0) : nullptr;
-    HINTERNET request = link ? WinHttpOpenRequest(link, L"POST", L"/inference", nullptr, nullptr, nullptr, 0) : nullptr;
-    bool ok = false;
-    if (request) {
-        WinHttpSetTimeouts(request, 5000, 5000, 30000, 60000);
-        const std::wstring type = L"Content-Type: multipart/form-data; boundary=" + sys::widen(mark);
-        DWORD status = 0, size = sizeof status;
-        ok = WinHttpSendRequest(request, type.c_str(), (DWORD)-1, &body[0], (DWORD)body.size(), (DWORD)body.size(), 0) &&
-             WinHttpReceiveResponse(request, nullptr) &&
-             WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) && status == 200;
-        out.clear();
-        char part[4096]; DWORD got = 0;
-        while (ok && WinHttpReadData(request, part, sizeof part, &got) && got) out.append(part, got);
+
+std::string joined(const std::string& heard);
+
+// quick: hands-free talk, one try and only as much of the model's half minute as the clip needs
+bool read(whisper_context* ctx, const std::vector<float>& samples, const std::string& language, const std::string& prompt, bool quick,
+          std::string& text) {
+    whisper_full_params p = whisper_full_default_params(quick ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH);
+    p.n_threads = threads();
+    p.language = language.c_str();
+    p.initial_prompt = prompt.empty() ? nullptr : prompt.c_str();
+    p.no_timestamps = true;
+    p.print_progress = p.print_realtime = p.print_timestamps = p.print_special = false;
+    if (quick) {
+        p.greedy.best_of = 1;
+        // 50 steps a second
+        p.audio_ctx = std::max(512, std::min(1500, (int)(samples.size() / 16000.0 * 50) + 128));
+    } else {
+        p.beam_search.beam_size = 5;
     }
-    for (HINTERNET h : {request, link, session}) if (h) WinHttpCloseHandle(h);
-    return ok;
+    double until = sys::now() + 300;
+    p.abort_callback = [](void* at) { return sys::now() > *(double*)at; };
+    p.abort_callback_user_data = &until;
+    if (whisper_full(ctx, p, samples.data(), (int)samples.size()) != 0 || sys::now() > until) return false;
+    std::string heard;
+    for (int i = 0, n = whisper_full_n_segments(ctx); i < n; i++) heard += std::string(whisper_full_get_segment_text(ctx, i)) + "\n";
+    text = joined(heard);
+    return true;
 }
+
 // one line per stretch of speech
 std::string joined(const std::string& heard) {
     std::string text;
@@ -126,11 +133,13 @@ void keep(bool on) {
     else residentStop();
 }
 
-bool ready() { return sys::exists(engine()) && sys::exists(model()); }
+bool ready() { return processorFits() && sys::exists(model()); }
 
 bool transcribe(const std::string& wav, std::string& text, std::string& err, const std::string& hint, bool quick) {
-    if (!ready()) { err = "voice input needs two downloads: Settings > Models > Downloads"; return false; }
-    if (wav.size() < 44 || wav.compare(0, 4, "RIFF") != 0 || wav.compare(8, 4, "WAVE") != 0) { err = "this is not a recording"; return false; }
+    if (!processorFits()) { err = "voice input needs a processor with AVX2"; return false; }
+    if (!ready()) { err = "voice input needs a download: Settings > Models > Downloads"; return false; }
+    std::vector<float> samples;
+    if (!samplesOf(wav, samples)) { err = "this is not a recording"; return false; }
     std::lock_guard<std::mutex> g(g_one);
     std::string word, prompt;
     for (char c : hint) if ((unsigned char)c >= 128 || isalnum((unsigned char)c) || c == ' ' || c == '-' || c == ',') word += c;
@@ -155,46 +164,21 @@ bool transcribe(const std::string& wav, std::string& text, std::string& err, con
         }
         return cyrillic;
     };
-    // the loaded model hears 10 seconds at a time: longer talk goes the slow way below
-    if (quick && wav.size() <= 44 + 320000 && residentStart()) {
-        std::string heard;
-        if (residentRead(wav, language, prompt, heard)) {
-            text = joined(heard);
-            if (soundsRussian(text) && residentRead(wav, "uk", prompt, heard)) text = joined(heard);
-            return true;
-        }
-        residentStop();
-    }
-    const std::string dir = sys::join(sys::dataDir(), "voice"), name = sys::randomHex(6) + ".wav", file = sys::join(dir, name);
-    sys::makeDirs(dir);
-    if (!sys::writeFile(file, wav)) { err = "the recording cannot be saved"; return false; }
-    std::string out, use = "ggml-large-v3-turbo-q5_0.bin", more;
-    if (quick) {
-        use = listeningModel();
-        // the model looks at 30 seconds by default: a short clip needs far less (50 steps a second)
-        const int steps = (int)((wav.size() - 44) / 32000.0 * 50) + 128;
-        more = " -bs 1 -bo 1 -ac " + std::to_string(std::max(512, std::min(1500, steps)));
-    }
-    if (!prompt.empty()) more += " --prompt \"" + prompt + "\"";
-    unsigned long code = 1;
-    // the model's path relative to the folder: the program does not read every letter a folder name may have
-    const bool ran = sys::runCapture(engine(), "-m \"..\\..\\MODEL\\whisper\\" + use + "\" -f \"" + name + "\" -l " + language + " -nt -np" + more + " -otxt -of \"" +
-                                     name + "\" -t " + std::to_string(threads()), dir, out, code, 300000);
-    std::string heard;
-    const bool have = sys::readFile(file + ".txt", heard);
-    sys::removeFile(file);
-    sys::removeFile(file + ".txt");
-    if (!ran || code != 0 || !have) { sys::log("voice: whisper failed (" + std::to_string(code) + "): " + out.substr(0, 2000)); err = "the speech could not be read"; return false; }
-    text = sys::toUtf8(joined(heard));
-    if (soundsRussian(text)) {                                // the long way, once more, as Ukrainian
+    // while hands-free talk is on the model stays loaded; otherwise it is loaded for this recording only
+    const std::string use = quick ? listeningModel() : "ggml-large-v3-turbo-q5_0.bin";
+    whisper_context* ctx = nullptr;
+    bool own = false;
+    if (quick && residentStart()) ctx = g_res.ctx;
+    else if (g_res.ctx && g_res.model == use) ctx = g_res.ctx;
+    else { ctx = load(use); own = ctx != nullptr; }
+    if (!ctx) { err = "the speech model could not be loaded"; return false; }
+    bool ok = read(ctx, samples, language, prompt, quick, text);
+    if (ok && soundsRussian(text)) {                          // once more, as Ukrainian
         std::string again;
-        if (sys::writeFile(file, wav) &&
-            sys::runCapture(engine(), "-m \"..\\..\\MODEL\\whisper\\" + use + "\" -f \"" + name + "\" -l uk -nt -np" + more + " -otxt -of \"" + name + "\" -t " +
-                                          std::to_string(threads()), dir, out, code, 300000) &&
-            code == 0 && sys::readFile(file + ".txt", again)) text = sys::toUtf8(joined(again));
-        sys::removeFile(file);
-        sys::removeFile(file + ".txt");
+        if (read(ctx, samples, "uk", prompt, quick, again)) text = again;
     }
+    if (own) whisper_free(ctx);
+    if (!ok) { sys::log("voice: whisper failed"); err = "the speech could not be read"; return false; }
     return true;
 }
 }  // namespace voice

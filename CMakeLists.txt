@@ -9,9 +9,24 @@ endif()
 # third_party/webview2 holds the Microsoft.Web.WebView2 NuGet package (header and loader DLL).
 file(GLOB_RECURSE PLAY_SRC CONFIGURE_DEPENDS src/*.cpp)
 add_executable(DopplersLLMPlay WIN32 ${PLAY_SRC} src/app.rc)
-set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/web/tts-worker.js ${CMAKE_SOURCE_DIR}/src/web/vad-worker.js ${CMAKE_SOURCE_DIR}/src/web/en-frontend.js ${CMAKE_SOURCE_DIR}/src/version.h
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/web/index.html ${CMAKE_SOURCE_DIR}/src/version.h
              ${CMAKE_SOURCE_DIR}/src/icons/app.ico ${CMAKE_SOURCE_DIR}/src/icons/favicon.png)
+# the app runs its voice models itself (src/tts): that arithmetic is worth the heavier optimisation
+file(GLOB TTS_SRC src/tts/*.cpp)
+set_source_files_properties(${TTS_SRC} PROPERTIES COMPILE_OPTIONS -O3)
 target_include_directories(DopplersLLMPlay PRIVATE src)
+# speech recognition: the processor code of whisper.cpp (third_party/whisper.cpp), built for AVX2
+enable_language(C)
+set(W third_party/whisper.cpp)
+file(GLOB WHISPER_SRC ${W}/src/whisper.cpp ${W}/src/aneforge/*.cpp ${W}/ggml/src/*.c ${W}/ggml/src/*.cpp ${W}/ggml/src/ggml-cpu/*.c ${W}/ggml/src/ggml-cpu/*.cpp
+     ${W}/ggml/src/ggml-cpu/amx/*.cpp ${W}/ggml/src/ggml-cpu/tiled/*.cpp ${W}/ggml/src/ggml-cpu/llamafile/*.cpp ${W}/ggml/src/ggml-cpu/arch/x86/*.c
+     ${W}/ggml/src/ggml-cpu/arch/x86/*.cpp)
+add_library(whisper STATIC ${WHISPER_SRC})
+target_include_directories(whisper PUBLIC ${W}/include ${W}/ggml/include PRIVATE ${W}/src ${W}/ggml/src ${W}/ggml/src/ggml-cpu)
+target_compile_definitions(whisper PRIVATE GGML_USE_CPU GGML_USE_LLAMAFILE GGML_VERSION="1.0.0" GGML_COMMIT="b5907" WHISPER_VERSION="1.9.6"
+                           _GNU_SOURCE _WIN32_WINNT=0x0A00 GGML_SSE42 GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
+target_compile_options(whisper PRIVATE -O3 -w -msse4.2 -mavx -mavx2 -mfma -mf16c -mbmi2)
+target_link_libraries(DopplersLLMPlay PRIVATE whisper)
 target_include_directories(DopplersLLMPlay SYSTEM PRIVATE third_party/webview2/build/native/include)
 target_compile_definitions(DopplersLLMPlay PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(DopplersLLMPlay PRIVATE -Wall -Wextra -Wno-unknown-pragmas -Wno-missing-field-initializers)

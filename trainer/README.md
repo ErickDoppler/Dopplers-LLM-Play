@@ -94,5 +94,5 @@ dist\trial-train\venv\Scripts\python.exe trainer\export_voice.py training\my-voi
 ```
 
 Each pair is a voice of the model and the name the app shows; "(man)" in the name makes it a man's voice. Copy the
-`liltts-en` folder into the app's `MODEL` folder. The app reads English with `src/web/en-frontend.js`, which has to read a
+`liltts-en` folder into the app's `MODEL` folder. The app reads English with `src/tts/en.cpp`, which has to read a
 text the same way as `english/english.py`.

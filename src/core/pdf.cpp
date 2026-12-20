@@ -681,4 +681,6 @@ bool text(const std::string& data, std::vector<std::string>& pages, std::string&
     if (!anything) { err = "the PDF holds no text (scanned pages?)"; return false; }
     return true;
 }
+std::string unpack(const std::string& packed) { return inflate(packed); }
+
 }  // namespace pdf

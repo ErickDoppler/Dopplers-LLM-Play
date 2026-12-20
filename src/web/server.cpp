@@ -19,6 +19,7 @@
 #include "core/media.h"
 #include "core/settings.h"
 #include "core/users.h"
+#include "tts/speech.h"
 #include "util/sys.h"
 #include <ws2tcpip.h>
 #include <shellapi.h>
@@ -66,7 +67,7 @@ void reply(Stream& s, int code, const std::string& type, const std::string& body
     std::string h = "HTTP/1.1 " + std::to_string(code) + " " + text + "\r\nContent-Type: " + type +
                     "\r\nContent-Length: " + std::to_string(body.size()) +
                     "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
-                    "X-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+                    "X-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; "
                     "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n"
                     "Connection: close\r\n" + extra + "\r\n";
     const std::string all = h + body;
@@ -75,27 +76,6 @@ void reply(Stream& s, int code, const std::string& type, const std::string& body
 void json(Stream& s, const Json& j, int code = 200, const std::string& extra = "") { reply(s, code, "application/json; charset=utf-8", j.dump(), extra); }
 void fail(Stream& s, const std::string& why, int code = 400) { Json j = Json::object(); j["error"] = why; json(s, j, code); }
 
-// the Ukrainian voice: its files are a download in MODEL\liltts, the worker that runs them is part of the app
-const char* const kTtsFiles[] = {"ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
-                                 "uk-frontend.js", "model.onnx", "stress.bin.gz"};
-std::string ttsFile(const std::string& name) { return sys::join(sys::join(sys::modelDir(), "liltts"), name); }
-bool ttsReady() {
-    for (const char* f : kTtsFiles) if (!sys::exists(ttsFile(f))) return false;
-    return true;
-}
-// the English voice (trained with trainer\, made by trainer\export_voice.py): in MODEL\liltts-en, run by the same ONNX Runtime
-const char* const kEnFiles[] = {"model.onnx", "voice.json", "cmudict.dict.gz"};
-std::string enFile(const std::string& name) { return sys::join(sys::join(sys::modelDir(), "liltts-en"), name); }
-bool enReady() {
-    for (int i = 0; i < 3; ++i) if (!sys::exists(ttsFile(kTtsFiles[i])) || !sys::exists(enFile(kEnFiles[i]))) return false;
-    return true;
-}
-// the speech detector: its model, run by the same ONNX Runtime files as the voice
-std::string vadFile() { return sys::join(sys::join(sys::modelDir(), "vad"), "silero_vad.onnx"); }
-bool vadReady() {
-    for (int i = 0; i < 3; ++i) if (!sys::exists(ttsFile(kTtsFiles[i]))) return false;
-    return sys::exists(vadFile());
-}
 std::string mimeOf(const std::string& p) {
     const std::string l = sys::lower(p);
     auto ends = [&](const char* e) { size_t n = strlen(e); return l.size() >= n && l.compare(l.size() - n, n, e) == 0; };
@@ -411,6 +391,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
     if (r.method == "POST" && r.h["x-play"] != "1") { reply(s, 403, "text/plain", "forbidden"); return; }
     const size_t limit = r.path == "/api/voice" ? (desktop || member ? 12u * 1024 * 1024 : 0)   // six minutes of speech
                        : r.path == "/api/upload" ? (guest ? kVisitorUpload : (desktop || member ? kUserUpload : 0))
+                       : r.path == "/api/judge" || r.path == "/api/hear" ? (desktop ? 24u * 1024 * 1024 : 0)   // the microphone's sound
                        : (desktop || member || guest ? kTextBody : kSmallBody);
     if (want > limit) { fail(s, limit ? "too large" : "please log in", limit ? 413 : 401); return; }
     r.body = buf.substr(hend + 4);
@@ -430,34 +411,6 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         reply(s, 200, "image/png", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res)));
         return;
     }
-    if (r.method == "GET" && r.path.rfind("/tts/", 0) == 0) {
-        const std::string name = r.path.substr(5);
-        const std::string type = name.size() > 5 && name.compare(name.size() - 5, 5, ".wasm") == 0 ? "application/wasm"
-                               : name.find("js") != std::string::npos && name.find(".gz") == std::string::npos ? "text/javascript; charset=utf-8"
-                               : "application/octet-stream";
-        if (name == "worker.js") {
-            HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(103), (LPCWSTR)RT_RCDATA);
-            HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
-            if (mem) { reply(s, 200, type, std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
-        }
-        std::string data;
-        if (name == "en-frontend.js") {
-            HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(105), (LPCWSTR)RT_RCDATA);
-            HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
-            if (mem) { reply(s, 200, "text/javascript; charset=utf-8", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
-        }
-        for (const char* f : kEnFiles)
-            if (name == std::string("en/") + f && sys::readFile(enFile(f), data)) { reply(s, 200, type, data); return; }
-        if (name == "vad.js") {
-            HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(104), (LPCWSTR)RT_RCDATA);
-            HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
-            if (mem) { reply(s, 200, "text/javascript; charset=utf-8", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res))); return; }
-        }
-        if (name == "silero_vad.onnx" && sys::readFile(vadFile(), data)) { reply(s, 200, type, data); return; }
-        for (const char* f : kTtsFiles)                     // only these names, nothing built from what was asked for
-            if (name == f && sys::readFile(ttsFile(f), data)) { reply(s, 200, type, data); return; }
-        reply(s, 404, "text/plain", "not found"); return;
-    }
     if (r.method == "GET" && r.path == "/") {
         HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), (LPCWSTR)RT_RCDATA);
         HGLOBAL mem = res ? LoadResource(nullptr, res) : nullptr;
@@ -465,7 +418,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         reply(s, 200, "text/html; charset=utf-8", std::string((const char*)LockResource(mem), SizeofResource(nullptr, res)));
         return;
     }
-    bool ok = true; const Json b = r.path == "/api/upload" || r.path == "/api/voice" ? Json() : Json::parse(r.body.empty() ? "{}" : r.body, &ok);
+    bool ok = true; const Json b = r.path == "/api/upload" || r.path == "/api/voice" || r.path == "/api/hear" || r.path == "/api/judge" ? Json() : Json::parse(r.body.empty() ? "{}" : r.body, &ok);
     if (!ok) { fail(s, "bad request"); return; }
     Json done = Json::object(); done["ok"] = true;
     const std::string secure = tls ? "; Secure" : "";
@@ -528,7 +481,7 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         me["desktop"] = desktop; me["anonymous"] = st.str("anonymous") != "off";
         j["me"] = me;
         if (!guest) j["voice"] = voice::ready();
-        if (desktop) { j["tts"] = ttsReady(); j["tts_en"] = enReady(); j["vad"] = vadReady(); }
+        if (desktop) { j["tts"] = tts::ukReady(); j["tts_en"] = tts::enReady(); j["vad"] = tts::vadReady(); }
         j["engine"] = engineJson(desktop, guest);
         if (desktop) { j["setup"] = setupJson(); j["web"] = webInfo(); }
         if (desktop && browser::available() && Settings::get().str("browser") != "off") j["browser"] = browser::state();
@@ -835,6 +788,40 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             list.push(o);
         }
         done["list"] = list; done["problems"] = sys::toUtf8(problems);
+        json(s, done); return;
+    }
+    // ---- the app's own voices and its speech detector: on the PC itself only
+    if (r.path == "/api/say" || r.path == "/api/voices-en" || r.path == "/api/hear" || r.path == "/api/judge") {
+        if (!desktop) { fail(s, "the voices speak on the PC itself", 403); return; }
+        std::string why;
+        if (r.path == "/api/voices-en") {
+            const std::string list = tts::englishVoices();
+            if (list.empty()) fail(s, "the English voice is not downloaded", 404);
+            else reply(s, 200, "application/json; charset=utf-8", list);
+            return;
+        }
+        if (r.method != "POST") { fail(s, "bad request"); return; }
+        if (r.path == "/api/say") {
+            tts::Request q;
+            q.text = b.str("text"); q.voice = b.str("voice"); q.style = b.str("style"); q.lang = b.str("lang");
+            q.speed = b.num("speed", 1); q.pitch = b.num("pitch", 0);
+            for (const auto& word : b.get("sounds").o) {
+                std::string units;
+                for (const Json& u : word.second.a) units += (units.empty() ? "" : " ") + u.s;
+                q.sounds.emplace_back(word.first, units);
+            }
+            std::vector<float> audio;
+            if (!tts::speak(q, audio, why)) { fail(s, why); return; }
+            reply(s, 200, "application/octet-stream", std::string((const char*)audio.data(), audio.size() * sizeof(float)));
+            return;
+        }
+        std::vector<float> samples(r.body.size() / sizeof(float));
+        if (!samples.empty()) memcpy(samples.data(), r.body.data(), samples.size() * sizeof(float));
+        const int rate = atoi(param(r.query, "rate").c_str());
+        float value = 0;
+        const bool judging = r.path == "/api/judge";
+        if (!(judging ? tts::judge : tts::hear)(samples.data(), samples.size(), rate, value, why)) { fail(s, why); return; }
+        done[judging ? "seconds" : "speech"] = (double)value;
         json(s, done); return;
     }
     if (r.path == "/api/pronounce") {                       // DATA\pronounce.txt: how to say words; with "text" it is saved

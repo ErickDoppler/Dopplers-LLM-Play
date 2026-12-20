@@ -1,5 +1,5 @@
-// Voice input: a recording is turned into text by whisper.cpp on the processor, so the graphics card stays with the
-// language model. The engine (DATA\whisper) and the model (MODEL\whisper) are downloads of their own.
+// Voice input: a recording is turned into text by whisper.cpp, built into the app, on the processor, so the graphics card stays with the
+// language model. The model (MODEL\whisper) is a download.
 #pragma once
 #include <string>
 

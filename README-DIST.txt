@@ -26,8 +26,8 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
 4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
    The globe button opens a browser inside the window: the assistant can read pages, click, fill forms, look at
    network requests and record or replay scenarios. It asks first (Settings > Allowed tools > Browser).
-   The microphone button (or Ctrl+M) writes what you say into the message box; its speech engine and speech
-   model are part of the first-start download (Settings > Models).
+   The microphone button (or Ctrl+M) writes what you say into the message box; its speech model is
+   part of the first-start download (Settings > Models). It needs a processor with AVX2.
    Search chats (above the chat list) finds an old answer. Set a chat's Project button to a folder to ask about the
    documents and books in it (PDF, DOC, DOCX, FB2 and more); the Read button shows their text beside the chat.
    Settings > Characters chooses who answers, children's characters included.

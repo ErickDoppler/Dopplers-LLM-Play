@@ -218,8 +218,10 @@ These rules guide a model that can still make mistakes, and the downloaded build
 note that the child can change the character in Settings. The Local API does not use characters.
 
 ## Hands-free talk
-The release ZIP holds the app only. The speech recogniser and its model, the speech detector, and the Ukrainian and English
-voices are part of the first-start download (see `LICENSE-third-party.txt`).
+The release ZIP holds the app only. The speech recognition model, the speech detector, and the Ukrainian and English
+voices are part of the first-start download (see `LICENSE-third-party.txt`). They are only model files, all from Hugging Face:
+the app runs them itself (speech recognition with `whisper.cpp` built in, `third_party/whisper.cpp`; the voices and the
+detector in `src/tts`), with no Python and no other runtime.
 
 With the download "Voice input: speech detector", in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
 processor): a barking dog, chimes and knocks are not taken for words. **Only a human voice** in Settings > Characters turns it off.
@@ -258,7 +260,7 @@ above the message box shows what the microphone hears and what is happening with
 by itself; setting **I speak** saves about a second a sentence. **Never Russian** (on by default) keeps Russian out: answers
 follow the language of your message, Russian messages are answered in Ukrainian, Cyrillic speech is heard as Ukrainian, and a Russian text is never read aloud. The speech model stays loaded while
 hands-free is on (about 700 MB). Hum below 150 Hz is cut off and **Noise filter** sets how loud speech must be; and **Then listens: only after the name** turns the
-window off. A very long chat answers slowly: "new chat" helps. Speech is read on this PC and the sound is not kept. Needs the two voice downloads. After starting the app, click once in the
+window off. A very long chat answers slowly: "new chat" helps. Speech is read on this PC and the sound is not kept. Needs the speech model download. After starting the app, click once in the
 window if the line above the message box asks for it.
 
 ## After a restart
@@ -323,9 +325,9 @@ The **microphone button** by the message box (or Ctrl+M) records until you stop 
 machines); what you said is then sent if the box was empty. Press it again to stop at once, Esc to cancel. Then the words are only put
 into the message box for you to check and send. A **right click** on the button chooses which microphone to use.
 
-The first-start download includes what it needs (also under **Settings > Models > Downloads**): the speech engine
-([whisper.cpp](https://github.com/ggml-org/whisper.cpp), 9 MB) and the Whisper large-v3-turbo model (574 MB). Both run on the
-processor, so the language model keeps the graphics card; on a 16-core processor a short sentence took about 10 seconds. The
+The first-start download includes what it needs (also under **Settings > Models > Downloads**): the Whisper large-v3-turbo
+model (574 MB). The app reads it with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), which is built in and runs on the
+processor (one with AVX2), so the language model keeps the graphics card; on a 16-core processor a short sentence took about 10 seconds. The
 recording is deleted as soon as it is read. Logged-in web users can use it too (the browser asks them for the microphone).
 
 ## Pictures

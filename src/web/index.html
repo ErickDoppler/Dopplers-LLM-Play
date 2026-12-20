@@ -1827,7 +1827,7 @@ function micStop(drop) { if (micRec) { micDrop = drop; micRec.stop(); } }
 async function micToggle() {
   if (micBusy) return;
   if (micRec) return micStop(false);
-  if (!state || !state.voice) return tell("Voice input needs two downloads: Settings > Models > Downloads.");
+  if (!state || !state.voice) return tell("Voice input needs a download: Settings > Models > Downloads.");
   let stream;
   try { stream = await micOpen(); }
   catch (e) { return tell("The microphone cannot be used: " + e.message); }
@@ -1861,7 +1861,7 @@ async function micToggle() {
     } catch (e) { await tell(e.message); }
     micBusy = false; micLook();
   };
-  micDrop = false; micAuto = false; micRec = rec; rec.start(); micLook(); vadStart();
+  micDrop = false; micAuto = false; micRec = rec; rec.start(); micLook();
   const heardBy = humFilter(seen, seen.createMediaStreamSource(stream));
   scopeOn(seen, heardBy); unlive = liveRecording(seen, heardBy); hfLook();
   micTimer = setTimeout(() => micStop(false), 300000);
@@ -2053,27 +2053,27 @@ function hfPause(words) {
   return open ? pause + 1.5 : pause;
 }
 // ---------- is it a voice at all: the speech detector judges every piece of sound ----------
-let vadWorker = null, vadFailed = false, vadAsked = 0, vadFor = null, vadOwedSince = 0;   // vadOwedSince: asked, not answered yet
-const vadWaiting = new Map();
+let vadFailed = false, vadFor = null, vadOwedSince = 0, vadQueued = 0, vadLine = Promise.resolve();   // vadOwedSince: asked, not answered yet
 const hfVadWanted = () => !!(state && state.vad) && store.get("hf:onlyvoice") !== "off" && !vadFailed;
-function vadStart() {
-  if (vadWorker || !hfVadWanted()) return;
-  vadWorker = new Worker("/tts/vad.js");
-  vadWorker.onmessage = e => {
-    if (e.data.judged) { const done = vadWaiting.get(e.data.judged); vadWaiting.delete(e.data.judged); if (done) done(e.data.seconds); return; }
-    if (e.data.error) { vadFailed = true; hfTell("The speech detector failed: " + e.data.error); return; }
-    vadOwedSince = 0;
-    if (vadFor && e.data.speech !== undefined) { if (e.data.speech >= 0) vadFor.voice = e.data.speech; vadFor.voiceAt = performance.now(); }
-  };
-  vadWorker.onerror = () => { vadFailed = true; };
+// one piece after another, in the order the microphone gave them: the detector remembers what came before
+function vadAsk(path, data, rate) {
+  vadQueued++;
+  const asked = vadLine.then(async () => {
+    const d = await request(path + "?rate=" + Math.round(rate), { method: "POST", headers: headers(), body: new Float32Array(data).buffer });
+    return d;
+  }).finally(() => { vadQueued--; });
+  vadLine = asked.catch(e => { vadFailed = true; hfTell("The speech detector failed: " + e.message); });
+  return asked;
 }
 // how sure it is, or 1 when there is no detector (or it has stopped answering): loudness alone decides then
 function hfVoiceNow(e, data) {
   if (!hfVadWanted()) return 1;
-  vadStart();
   vadFor = e;
-  const now = performance.now(), copy = new Float32Array(data);
-  vadWorker.postMessage({ data: copy, rate: e.ctx.sampleRate }, [copy.buffer]);
+  const now = performance.now();
+  if (vadQueued < 40) vadAsk("/api/hear", data, e.ctx.sampleRate).then(d => {
+    vadOwedSince = 0;
+    if (vadFor) { if (d.speech >= 0) vadFor.voice = d.speech; vadFor.voiceAt = performance.now(); }
+  }, () => {});
   if (!vadOwedSince) vadOwedSince = now;
   if (now - vadOwedSince > 4000) return 1;            // asked for seconds and nothing came back
   // an answer from before a gap in the listening says nothing about this sound
@@ -2087,14 +2087,12 @@ function hfRoom(e, level) {
 // whether a finished stretch has a voice in it at all; yes when there is no detector or it does not answer
 function hfIsVoice(chunks, rate) {
   if (!hfVadWanted()) return Promise.resolve(true);
-  vadStart();
   const data = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
   let p = 0; for (const c of chunks) { data.set(c, p); p += c.length; }
-  const id = ++vadAsked;
   return new Promise(done => {
-    vadWaiting.set(id, seconds => done(seconds >= 0.1));       // a short "yes" is about 0.3
-    setTimeout(() => { if (vadWaiting.delete(id)) done(true); }, 5000);
-    vadWorker.postMessage({ judge: id, data, rate }, [data.buffer]);
+    const late = setTimeout(() => done(true), 5000);
+    vadAsk("/api/judge", data, rate).then(d => { clearTimeout(late); done(d.seconds >= 0.1); },        // a short "yes" is about 0.3
+      () => { clearTimeout(late); done(true); });
   });
 }
 // cuts the microphone's sound into stretches of speech
@@ -2273,9 +2271,8 @@ function hfAuto(voices) {
   const c = (state && state.character) || {}, fit = voices.filter(v => hfMan(v) === (c.voice === "male")), from = fit.length ? fit : voices;
   return from[[...String(c.id || "")].reduce((n, x) => n + x.charCodeAt(0), 0) % (from.length || 1)];
 }
-// ---------- the Ukrainian voice with emotions: it runs in a worker, sentence by sentence ----------
-let ttsWorker = null, ttsSound = null, ttsAsked = 0;
-const ttsWaiting = new Map();
+// ---------- the app's own voices: the app speaks a sentence and the page plays it ----------
+let ttsSound = null, ttsLine = Promise.resolve();
 const hfTtsThere = () => !!(state && state.tts);
 // the app's own voices read their language unless "Windows voices only" was chosen; other languages are Windows voices
 const hfUkrainian = () => store.get("hf:engine") !== "windows" && hfTtsThere();
@@ -2283,7 +2280,7 @@ const hfEnglishThere = () => !!(state && state.tts_en);
 const hfEnglish = () => store.get("hf:engine") !== "windows" && hfEnglishThere() && store.get("hf:voiceEn") !== "windows";
 let hfEnList = null;                        // the English voices that came with the model
 async function hfEnVoices() {
-  if (!hfEnList) { const r = await fetch("/tts/en/voice.json"); hfEnList = (await r.json()).voices; }
+  if (!hfEnList) hfEnList = (await post("/api/voices-en")).voices;
   return hfEnList;
 }
 async function hfEnVoice() {
@@ -2322,12 +2319,14 @@ async function hfOwnLoad() {
 }
 addEventListener("focus", hfOwnLoad);                  // the file may have been edited by hand
 function hfSynth(text, voice, style, lang) {
-  if (!ttsWorker) {
-    ttsWorker = new Worker("/tts/worker.js");
-    ttsWorker.onmessage = e => { const w = ttsWaiting.get(e.data.id); ttsWaiting.delete(e.data.id); if (w) e.data.error ? w.no(new Error(e.data.error)) : w.yes(e.data.audio); };
-    ttsWorker.onerror = () => { for (const w of ttsWaiting.values()) w.no(new Error("the voice could not start")); ttsWaiting.clear(); ttsWorker.terminate(); ttsWorker = null; };
-  }
-  return new Promise((yes, no) => { const id = ++ttsAsked; ttsWaiting.set(id, { yes, no }); ttsWorker.postMessage({ id, text, voice, style, lang, ...hfHow(), sounds: lang === "en" ? hfOwn.sounds : undefined }); });
+  const ask = { text, voice, style, lang, ...hfHow(), sounds: lang === "en" ? hfOwn.sounds : undefined };
+  const said = ttsLine.then(async () => {             // one request at a time, in the order they came
+    const r = await fetch("/api/say", { method: "POST", headers: headers(), body: JSON.stringify(ask) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "the voice could not start");
+    return new Float32Array(await r.arrayBuffer());
+  });
+  ttsLine = said.catch(() => {});
+  return said;
 }
 // the mood of a sentence, from its words and punctuation
 function hfMoodOf(s) {
@@ -2418,7 +2417,6 @@ async function hfStart() {
     const source = humFilter(ctx, ctx.createMediaStreamSource(stream));
     source.connect(node); node.connect(ctx.destination);
     scopeOn(ctx, source);
-    vadStart();
     hfWarm();                                                     // the voices too
     post("/api/voice?warm=1", new Blob([]), true).catch(() => {});       // the speech model is loaded before the first words
     node.onaudioprocess = x => hfFrame(x.inputBuffer.getChannelData(0));
@@ -2433,7 +2431,7 @@ function hfStop() {
   post("/api/voice?warm=0", new Blob([]), true).catch(() => {});
 }
 async function hfSet(on) {
-  if (on && (!state || !state.voice)) { $("hfOn").checked = false; return tell("Voice input needs two downloads: Settings > Models > Downloads."); }
+  if (on && (!state || !state.voice)) { $("hfOn").checked = false; return tell("Voice input needs a download: Settings > Models > Downloads."); }
   store.set("hf", on ? "on" : "");
   if (on) await hfStart(); else hfStop();
   hfLook();
