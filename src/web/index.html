@@ -2374,7 +2374,7 @@ async function hfStart() {
 function hfStop() {
   if (!hf) return;
   hf.node.onaudioprocess = null; hf.stream.getTracks().forEach(t => t.stop()); hf.ctx.close();
-  hf = null; liveClear(); hfUntil = 0; hfWaiting = null; hfNote = ""; scopeOff();
+  hf = null; liveClear(); hfUntil = 0; hfWaiting = null; hfNote = ""; scopeOff(); hfNoteUntil = 0;
   post("/api/voice?warm=0", new Blob([]), true).catch(() => {});
 }
 async function hfSet(mode) {
@@ -2401,11 +2401,18 @@ function hfLook() {
     all: "Listening to everything. Click to stop listening" }[mode] + " (Ctrl+M). Right click chooses the microphone.";
   const talk = $("hfBtn");
   talk.hidden = !!(me && me.kind === "guest") || !(window.speechSynthesis || (state && (state.tts || state.tts_en)));
-  talk.classList.toggle("on", hfTalks()); talk.title = hfTalks() ? "Answers are read aloud. Click to turn it off" : "Answers are not read aloud. Click to turn it on";
+  talk.classList.toggle("on", hfTalks() || hfSpeaking);
+  const icon = hfSpeaking ? "\u25A0" : "\u{1F3A7}";               // while it reads, the button stops the reading
+  if (talk.textContent !== icon) talk.textContent = icon;
+  talk.title = hfSpeaking ? "Stop reading (Esc)" : hfTalks() ? "Answers are read aloud. Click to turn it off" : "Answers are not read aloud. Click to turn it on";
   $("hfOn").checked = !!mode; $("hfSpeak").checked = hfTalks();
   const line = $("hfLine"), text = $("hfText");
-  line.hidden = !hf;
+  // without the microphone the line still says that it is speaking, or why it is not
+  const note = !hf && (hfSpeaking ? "Speaking — click here or press Esc to stop" : performance.now() < hfNoteUntil ? hfNote : "");
+  line.hidden = !hf && !note;
+  $("scope").hidden = !hf;
   if (line.hidden) return;
+  if (!hf) { $("hfLang").hidden = true; text.textContent = note; line.classList.remove("open", "hearing"); return; }
   const lang = $("hfLang"), settings = state && state.setup && state.setup.settings;
   lang.hidden = !settings;
   if (settings && document.activeElement !== lang) {
@@ -2449,7 +2456,7 @@ setInterval(() => {
 }, 400);
 addEventListener("pointerdown", () => { if (hf && hf.ctx.state === "suspended") hf.ctx.resume(); });
 addEventListener("keydown", e => { if (e.key === "Escape" && hfSpeaking) hfHush(); });
-$("hfBtn").onclick = () => hfTalk(!hfTalks());
+$("hfBtn").onclick = () => { if (hfSpeaking) { hfHush(); hfLook(); } else hfTalk(!hfTalks()); };
 $("hfLang").onchange = act(async () => { await post("/api/settings", { speech_lang: $("hfLang").value }); $("hfLang").blur(); poll(); });
 $("hfLine").onclick = e => { if (e.target === $("hfLang")) return; if (hfSpeaking) hfHush(); else hfClose(); };
 $("hfOn").onchange = () => hfSet($("hfOn").checked ? "on" : "");

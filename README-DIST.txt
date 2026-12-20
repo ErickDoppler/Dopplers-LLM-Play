@@ -37,7 +37,7 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
    Ukrainian answers are spoken with emotions, and English ones by the app's own voices: four
    women and two men. Both come with the first-start download. A Windows voice can be chosen instead under Settings > Characters,
    where each character's speed and pitch are set too, and words can be given a pronunciation.
-   The headphones button turns spoken answers on and off. The name to say is Nova by default.
+   The headphones button turns spoken answers on and off; while it reads, it shows Stop. The name to say is Nova by default.
    Settings > Local API lets other programs on this PC use the model (OpenAI-compatible).
 5. In the chat, "/image your description" sends your words straight to the picture generator.
 6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window

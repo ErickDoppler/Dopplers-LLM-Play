@@ -253,7 +253,8 @@ unfinished; **Waits for pause** makes that shorter or longer.
 The **microphone button** by the message box (or Ctrl+M) switches between three states: **crossed out**, it does not listen;
 a **microphone**, it waits for a name; a **stop square**, it listens to everything and sends each sentence, no name needed.
 **Settings > Characters > Hands-free** switches the waiting for a name on and off. The **headphones button** turns spoken
-answers on and off, for typed messages too.
+answers on and off, for typed messages too. While an answer is being read it shows a stop square: a click (or Esc) stops
+the reading and leaves spoken answers on.
 
 In the name state say "Nova, what's the weather like on Mars?". Each character can be given its own name in the **Name** field; without
 one it is Nova for Default and the character's own name for the others. A soft rising sound says it is listening; you can

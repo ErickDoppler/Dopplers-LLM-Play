@@ -330,7 +330,8 @@ void addTools(Json& t, bool trusted, bool anonymous) {
     const Features f = features();
     if (f.audio) t.push(tool("generate_audio", "Make music, a sound effect, an instrument phrase or a single hit as an audio file.",
         {{"prompt", "English description of the sound"}, {"kind", "music, sfx, instrument or one_shot"}, {"seconds", "int:Only when the user names a length, up to 380"}}, 2));
-    if (f.speech) t.push(tool("speak", "Read a text aloud into an audio file.",
+    if (f.speech) t.push(tool("speak", "Save a text as a spoken audio file, only when the user asks for a file. Nothing is played: the app itself "
+        "reads your answers aloud, so to talk, to be heard or to check the sound just answer in text.",
         {{"text", "Exactly the words to speak"}, {"speaker", "Voice name, only when the user names one"}, {"style", "How to say it, optional"}}, 1));
     if (f.video) t.push(tool("generate_video", "Make a short video with sound, from words or starting from the newest picture of the chat. It takes minutes.",
         {{"prompt", "English: what happens, who, where"}, {"camera", "Shot and camera movement"}, {"tone", "Light, colours, mood"}, {"speech", "Exact words somebody says in the video"},
