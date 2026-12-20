@@ -161,6 +161,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 .field{display:flex;gap:10px;align-items:center;margin:8px 0}
 .field label{width:120px;color:var(--dim);flex:none}
 .field select,.field input{flex:1;min-width:0}
+#sayList{width:100%;box-sizing:border-box}
 .right{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 #menu{position:fixed;z-index:20;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:5px;min-width:170px;max-width:80vw;max-height:80vh;overflow:auto;box-shadow:0 8px 30px #000a}
 #menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -465,6 +466,8 @@ pre button.pvOpen{right:68px}
   <div class="field"><label>Find</label><input id="charFind" placeholder="Name or trait" spellcheck="false"></div>
   <div class="field"><label>Name</label><input id="charName" maxlength="30" spellcheck="false" title="What you call the chosen character; hands-free talk listens for it"></div>
   <div class="field"><label>Also answers to</label><input id="charAliases" maxlength="300" spellcheck="false" placeholder="Silverhand, Hey rocker boy, choomba" title="Other words that call the chosen character, separated by commas"></div>
+  <div class="field"><label>Speaks</label><input type="range" id="charSpeed" min="0.6" max="1.6" step="0.01" title="How fast the chosen character is read aloud"><span id="charSpeedText"></span></div>
+  <div class="field"><label>Pitch</label><input type="range" id="charPitch" min="-4" max="4" step="0.5" title="How high the chosen character is read aloud"><span id="charPitchText"></span><button type="button" id="charSoundReset" title="Back to what the character's file says">Reset</button></div>
   <label class="lift"><input type="checkbox" id="hfOn"> Hands-free: the microphone stays on and listens for the name</label>
   <div class="field"><label>Then listens</label><select id="hfWindow" title="How long you can go on talking without the name"><option value="name">only after the name</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></div>
   <div class="field"><label>I speak</label><select id="speech_lang" title="Choosing your language makes listening about a second quicker."><option value="auto">Any language (finds it each time)</option><option value="en">English</option><option value="ru">Русский</option><option value="uk">Українська</option><option value="pl">Polski</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="es">Español</option><option value="it">Italiano</option></select></div>
@@ -480,6 +483,11 @@ pre button.pvOpen{right:68px}
   <div class="meta">Say the name, then your words. While it listens you need no name; after a long task say &ldquo;read it&rdquo; to hear the whole answer, say &ldquo;goodbye&rdquo; to end, &ldquo;stop&rdquo; to stop an answer, &ldquo;new chat&rdquo; or &ldquo;repeat&rdquo;. Speech is read on this PC; nothing is recorded to disk.</div>
   <label class="lift"><input type="checkbox" id="adult"> 18+: allow adult and naughty talk (off: characters steer clear of anything sexual)</label>
   <div class="field"><label>Child's age</label><select id="child_age"><option value="2-5">2 to 5</option><option value="6-9">6 to 9</option><option value="10-14">10 to 14</option></select></div>
+  <details id="sayBox"><summary>Pronunciations: words read the wrong way</summary>
+   <div class="meta"><span>One a line, <b>word = how to say it</b>, for example <b>Valjean = val zhan</b>. For the English voice a word can also be given in sounds: <b>Nguyen = /W IH1 N/</b>.</span></div>
+   <textarea id="sayList" rows="6" spellcheck="false" maxlength="30000" placeholder="Valjean = val zhan"></textarea>
+   <div class="field"><label>Try</label><input id="sayTry" maxlength="200" spellcheck="false" placeholder="Valjean met Nguyen."><button type="button" id="saySave">Save and hear</button></div>
+  </details>
   <div id="charProblems" class="err"></div>
   <div id="charList"></div>
   <div class="meta">Add or change characters in the text files of DATA\personas. <button type="button" id="charShow">Show what the chosen one is told</button></div>
@@ -565,6 +573,7 @@ const store = {
   get(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 };
+let hfOwnRead = false;                     // DATA\pronounce.txt has been fetched
 let state = null, me = null, chatId = "", rev = 0, chat = null, pending = [], live = null, asked = false, timer = 0;
 let anon = "";            // anonymous visitors: kept in memory only, so a reload starts afresh
 let generation = 0;       // changes at every login or logout, late answers are ignored
@@ -1686,6 +1695,7 @@ async function poll() {
         if (me && (me.kind !== j.me.kind || me.name !== j.me.name)) { reset(); polling = false; return poll(); }
         const first = !me;
         me = j.me; state = j; renderWho();
+    if (me.desktop && !hfOwnRead) { hfOwnRead = true; hfOwnLoad(); }
         if (first && me.desktop) setTheme(theme());
         if (!chatId || j.chatGone) {
           if (me.kind === "guest") { if (j.chatGone) { reset(); polling = false; return poll(); } }
@@ -2286,13 +2296,38 @@ function hfWarm() {                         // loads the models before they are 
   if (hfUkrainian()) hfSynth("", "", "", "uk").catch(() => {});
   if (hfEnglish()) hfSynth("", "", "", "en").catch(() => {});
 }
+// the chosen character's speed and pitch (semitones)
+const hfHow = () => { const c = (state && state.character) || {}; return { speed: +c.speed || 1, pitch: +c.pitch || 0 }; };
+// ---------- words said the user's way (DATA\pronounce.txt) ----------
+let hfOwn = { find: null, say: new Map(), sounds: {} };
+function hfOwnSet(text) {
+  const say = new Map(), sounds = {};
+  for (const line of String(text || "").split("\n")) {
+    const at = line.indexOf("="), word = line.slice(0, at).trim(), as = line.slice(at + 1).trim();
+    if (at < 0 || !word || !as || word.startsWith("#")) continue;
+    const coded = as.match(/^\/([A-Za-z0-9 ]+)\/$/);
+    if (!coded) { say.set(word.toLowerCase(), as); continue; }
+    const units = coded[1].trim().toUpperCase().split(/\s+/), vowel = /^(AA|AE|AH|AO|AW|AY|EH|ER|EY|IH|IY|OW|OY|UH|UW)$/;
+    if (!units.some(u => /\d$/.test(u))) { const i = units.findIndex(u => vowel.test(u)); if (i >= 0) units[i] += "1"; }
+    if (/^[a-z']+$/i.test(word)) sounds[word.toLowerCase()] = units;
+  }
+  const words = [...say.keys()].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  hfOwn = { say, sounds, find: words.length ? new RegExp("(?<![\\p{L}\\p{N}])(?:" + words.join("|") + ")(?![\\p{L}\\p{N}])", "giu") : null };
+}
+const hfRespell = text => hfOwn.find ? text.replace(hfOwn.find, w => hfOwn.say.get(w.toLowerCase()) || w) : text;
+async function hfOwnLoad() {
+  if (!me || !me.desktop) return;
+  try { const d = await post("/api/pronounce", {}); if (document.activeElement !== $("sayList")) $("sayList").value = d.text; hfOwnSet(d.text); }
+  catch (e) { /* read as written */ }
+}
+addEventListener("focus", hfOwnLoad);                  // the file may have been edited by hand
 function hfSynth(text, voice, style, lang) {
   if (!ttsWorker) {
     ttsWorker = new Worker("/tts/worker.js");
     ttsWorker.onmessage = e => { const w = ttsWaiting.get(e.data.id); ttsWaiting.delete(e.data.id); if (w) e.data.error ? w.no(new Error(e.data.error)) : w.yes(e.data.audio); };
     ttsWorker.onerror = () => { for (const w of ttsWaiting.values()) w.no(new Error("the voice could not start")); ttsWaiting.clear(); ttsWorker.terminate(); ttsWorker = null; };
   }
-  return new Promise((yes, no) => { const id = ++ttsAsked; ttsWaiting.set(id, { yes, no }); ttsWorker.postMessage({ id, text, voice, style, lang }); });
+  return new Promise((yes, no) => { const id = ++ttsAsked; ttsWaiting.set(id, { yes, no }); ttsWorker.postMessage({ id, text, voice, style, lang, ...hfHow(), sounds: lang === "en" ? hfOwn.sounds : undefined }); });
 }
 // the mood of a sentence, from its words and punctuation
 function hfMoodOf(s) {
@@ -2330,7 +2365,7 @@ async function hfSayOwn(clean, lang) {
     await ttsSound.resume();
     let next = 0;
     for (const piece of hfPieces(u.text)) {
-      const audio = await hfSynth(piece, voice, lang === "en" ? "" : mood || hfMoodOf(piece), lang);
+      const audio = await hfSynth(hfRespell(piece), voice, lang === "en" ? "" : mood || hfMoodOf(piece), lang);
       if (stopped || u !== hfUtter) return;
       if (!audio.length) continue;
       const peak = audio.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
@@ -2363,10 +2398,11 @@ function hfSay(answer, again) {
   if (lang === "uk" && hfUkrainian() || lang === "en" && hfEnglish()) { hfSayOwn(clean, lang); return; }
   if (!voice) { hfTell("No " + ({ uk: "Ukrainian", ru: "Russian", en: "English" })[lang] + " voice on this PC \u2014 the answer is on the screen"); return; }
   hfHush();
-  const u = hfUtter = new SpeechSynthesisUtterance(clean.slice(0, 3000));       // kept, or its end may never be told
-  hfSaid = u.text; hfSaidAt = performance.now();
-  u.voice = voice; u.lang = voice.lang; u.rate = 1.05;
-  if (state && state.character && state.character.child) u.pitch = 1.15;
+  const u = hfUtter = new SpeechSynthesisUtterance(hfRespell(clean).slice(0, 3000));       // kept, or its end may never be told
+  hfSaid = clean.slice(0, 3000); hfSaidAt = performance.now();
+  const how = hfHow();
+  u.voice = voice; u.lang = voice.lang; u.rate = 1.05 * how.speed;
+  u.pitch = Math.min(2, (state && state.character && state.character.child ? 1.15 : 1) * Math.pow(2, how.pitch / 12));
   hfSpeaking = true;
   u.onend = u.onerror = () => hfSpoke(u);
   speechSynthesis.speak(u);
@@ -2521,13 +2557,34 @@ function nameField() {
   const c = characterList.find(x => x.id === chosenCharacter);
   $("charName").value = c ? c.called : ""; $("charName").placeholder = c ? c.wake : "";
   $("charAliases").value = c ? c.aliases || "" : "";
+  $("charSpeed").value = c ? c.speed : 1; $("charPitch").value = c ? c.pitch : 0;
+  $("charSoundReset").disabled = !(c && c.own_sound);
+  soundText();
 }
+function soundText() {
+  const speed = +$("charSpeed").value, pitch = +$("charPitch").value;
+  $("charSpeedText").textContent = speed === 1 ? "normal speed" : speed.toFixed(2) + " \u00d7";
+  $("charPitchText").textContent = pitch ? (pitch > 0 ? "+" : "\u2212") + Math.abs(pitch) + " semitones" : "normal pitch";
+}
+async function soundSave(speed, pitch) {
+  await post("/api/settings", { sound_for: chosenCharacter, speed, pitch });
+  await loadCharacters(); await poll();
+  hfSay("Hello! This is how I sound.", true);
+}
+$("charSpeed").oninput = $("charPitch").oninput = soundText;
+$("charSpeed").onchange = $("charPitch").onchange = act(() => soundSave(+$("charSpeed").value, +$("charPitch").value));
+$("charSoundReset").onclick = act(() => soundSave(0, 0));
+$("saySave").onclick = act(async () => {
+  const d = await post("/api/pronounce", { text: $("sayList").value }); hfOwnSet(d.text);
+  hfSay($("sayTry").value.trim() || d.text.split("\n").map(l => l.includes("=") && !l.startsWith("#") ? l.split("=")[0].trim() : "").filter(Boolean).join(". ") || "The list is empty.", true);
+});
 async function loadCharacters() {
   if (!me || !me.desktop) return;
   try {
     const d = await post("/api/characters", {});
     characterList = d.list; $("charProblems").textContent = d.problems;
     drawCharacters();
+    hfOwnLoad();
     $("child_age").value = state.setup.settings.child_age;
     adultLook();
     $("speech_lang").value = state.setup.settings.speech_lang;

@@ -4,6 +4,8 @@
 
 Each pair is a voice of the model and the name the app shows for it, e.g. "L1088=Anna (woman)".
 Writes model.onnx, voice.json, cmudict.dict.gz and NOTICE.txt. Run it with the trainer's Python.
+A <project folder>/notice.txt, when there is one, replaces what NOTICE.txt says about where the voice comes from
+(for voices not trained on LibriTTS-R).
 """
 import gzip
 import json
@@ -63,6 +65,10 @@ def main():
         notice = notice.replace("base voice MIT),\n                trained further on",
                                 "vocoder MIT),\n                liltts v2 trained on")
         assert notice != NOTICE
+    own = job.project / "notice.txt"
+    if own.exists():
+        start, end = notice.index("model.onnx"), notice.index("cmudict.dict.gz")
+        notice = notice[:start] + own.read_text(encoding="utf-8").strip() + "\n" + notice[end:]
     (out / "NOTICE.txt").write_text(notice + licence, encoding="utf-8")
     print(f"{out}: {(out / 'model.onnx').stat().st_size} bytes, voices: {', '.join(v['name'] for v in voices)}")
 

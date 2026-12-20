@@ -24,6 +24,7 @@ const Def kDefs[] = {
     {"speech_lang", "auto", "the language spoken to the microphone: auto, or two letters such as en"},
     {"char_names", "", "names given to characters: id=Name|id=Name"},
     {"char_aliases", "", "other words that call a character: id=word, word|id=word"},
+    {"char_sound", "", "how a character sounds: id=speed,semitones|id=speed,semitones"},
     {"adult", "off", "18+ adult talk: on or off (this PC only; switched off by a children's character)"},
     {"no_russian", "on", "never answer in Russian, never read to the user in it, and hear Cyrillic speech as Ukrainian: on or off"},
     {"child_age", "6-9", "age group for children's characters: 2-5, 6-9 or 10-14"},

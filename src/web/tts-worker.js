@@ -38,13 +38,34 @@ const row = a => new ort.Tensor("int64", BigInt64Array.from(a, v => BigInt(v)), 
 const whole = v => new ort.Tensor("int64", BigInt64Array.of(BigInt(v)), [1]);
 const real = v => new ort.Tensor("float32", Float32Array.of(v), [1]);
 
+// The character's speed and pitch. These voices take no notice of the models' own pitch input, so the speech is made
+// slower or faster by the pitch ratio and then played that much faster or slower: the length stays the speed asked for.
+const ratio = m => Math.pow(2, Math.min(4, Math.max(-4, +m.pitch || 0)) / 12);
+const howSpeed = m => real(Math.min(1.6, Math.max(0.6, +m.speed || 1)) / ratio(m));
+// resampling with a short windowed sinc; going up, what would fold back is cut first
+function shift(audio, r) {
+  if (r === 1) return audio;
+  const out = new Float32Array(Math.floor(audio.length / r)), cut = Math.min(1, 1 / r) * 0.97, reach = 12;
+  for (let i = 0; i < out.length; i++) {
+    const at = i * r, first = Math.max(0, Math.ceil(at - reach)), last = Math.min(audio.length - 1, Math.floor(at + reach));
+    let sum = 0, weight = 0;
+    for (let k = first; k <= last; k++) {
+      const d = at - k, x = Math.PI * cut * d, w = (d ? Math.sin(x) / x : 1) * (0.5 + 0.5 * Math.cos(Math.PI * d / reach));
+      sum += audio[k] * w; weight += w;
+    }
+    out[i] = weight ? sum / weight : 0;
+  }
+  return out;
+}
+
 async function speakEn(en, m) {
+  EnFrontend.own(m.sounds);
   const said = EnFrontend.phonemize(m.text, en.voice.symbols);
   if (!said) return new Float32Array(0);
   const voice = en.voice.voices.find(v => v.name === m.voice) || en.voice.voices[0];
   const out = await en.session.run({ tokens: row(said.ids), stress: row(said.stress), voice: whole(voice.index),
-    speed: real(1), pitch_shift: real(0), pitch_range: real(1) }, ["audio"]);
-  return new Float32Array(out.audio.data);
+    speed: howSpeed(m), pitch_shift: real(0), pitch_range: real(1) }, ["audio"]);
+  return shift(new Float32Array(out.audio.data), ratio(m));
 }
 
 async function speak(session, m) {
@@ -53,10 +74,10 @@ async function speak(session, m) {
   catch (e) { if (e instanceof UkFrontend.NothingToPronounce) return new Float32Array(0); throw e; }
   const out = await session.run({
     tokens: row(said.ids), stress: row(said.stress), voice: whole(Math.max(0, VOICES.indexOf(m.voice))),
-    speed: real(1), pitch_shift: real(0), pitch_range: real(1),
+    speed: howSpeed(m), pitch_shift: real(0), pitch_range: real(1),
     style: whole(Math.max(0, STYLES.indexOf(m.style))), style_strength: real(1),
   }, ["audio"]);
-  return new Float32Array(out.audio.data);
+  return shift(new Float32Array(out.audio.data), ratio(m));
 }
 
 // one request at a time, in the order they came

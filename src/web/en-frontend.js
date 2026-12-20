@@ -85,6 +85,15 @@ self.EnFrontend = (() => {
     }
   }
 
+  // the user's own sounds for words (DATA\pronounce.txt), asked before the dictionary
+  const mine = new Map();
+  function own(sounds) {                // { word: ["V", "AE1", ...] }
+    mine.clear();
+    for (const [word, units] of Object.entries(sounds || {})) mine.set(word.toLowerCase(), units);
+  }
+  const has = word => mine.has(word) || words.has(word);
+  const get = word => mine.get(word) || words.get(word);
+
   // spelling rules for unknown words, longest first
   const SPELLINGS = [["tion", "SH AH0 N"], ["sion", "ZH AH0 N"], ["igh", "AY"], ["tch", "CH"], ["dge", "JH"], ["th", "TH"],
     ["sh", "SH"], ["ch", "CH"], ["ph", "F"], ["wh", "W"], ["ng", "NG"], ["ck", "K"], ["qu", "K W"], ["kn", "N"], ["wr", "R"],
@@ -124,9 +133,9 @@ self.EnFrontend = (() => {
 
   function unitsOf(word) {
     const low = word.toLowerCase().replace(/^'+|'+$/g, "");
-    if (words.has(low)) return words.get(low);
-    if (low.endsWith("'s") && words.has(low.slice(0, -2))) {
-      const units = words.get(low.slice(0, -2)), last = bare(units[units.length - 1]);
+    if (has(low)) return get(low);
+    if (low.endsWith("'s") && has(low.slice(0, -2))) {
+      const units = get(low.slice(0, -2)), last = bare(units[units.length - 1]);
       if (["S", "Z", "SH", "ZH", "CH", "JH"].includes(last)) return units.concat("IH0", "Z");
       return units.concat(["P", "T", "K", "F", "TH"].includes(last) ? "S" : "Z");
     }
@@ -186,5 +195,5 @@ self.EnFrontend = (() => {
     return sounding ? out : null;
   }
 
-  return { install, normalize, phonemize };
+  return { install, own, normalize, phonemize };
 })();

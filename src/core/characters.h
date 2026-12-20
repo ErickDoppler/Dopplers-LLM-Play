@@ -35,6 +35,11 @@ void setCalled(const std::string& id, const std::string& name);
 // other words that call it, "a, b, c"
 std::string aliases(const std::string& id);
 void setAliases(const std::string& id, const std::string& list);
+// how it sounds when read aloud: speed (1 = normal) and pitch (semitones). The user's choice, else the character file's
+// "speed:" and "pitch:" lines. setSound with speed 0 goes back to the file's
+struct Sound { double speed = 1, pitch = 0; bool own = false; };
+Sound sound(const Character& c);
+void setSound(const std::string& id, double speed, double pitch);
 
 // The look at a message before it is answered: what the model is asked, and the note that goes with the message.
 // adult with a character that has no restrictions: the message is only looked at for MINOR

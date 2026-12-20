@@ -538,6 +538,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             o["called"] = sys::toUtf8(characters::wakeName(c));
             o["aliases"] = sys::toUtf8(characters::aliases(c.id));
             o["voice"] = sys::toUtf8(c.get("voice"));
+            const characters::Sound how = characters::sound(c);
+            o["speed"] = how.speed; o["pitch"] = how.pitch;
             o["adult"] = !c.child && Settings::get().str("adult") == "on";
             j["character"] = o;
         }
@@ -827,10 +829,26 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
             Json o = Json::object();
             o["id"] = sys::toUtf8(c.id); o["name"] = sys::toUtf8(c.name); o["category"] = sys::toUtf8(c.category); o["child"] = c.child;
             o["called"] = sys::toUtf8(characters::called(c.id)); o["wake"] = sys::toUtf8(characters::wakeName(c)); o["aliases"] = sys::toUtf8(characters::aliases(c.id));
+            const characters::Sound how = characters::sound(c);
+            o["speed"] = how.speed; o["pitch"] = how.pitch; o["own_sound"] = how.own;
             o["about"] = sys::toUtf8(c.get("role").empty() ? c.get("traits") : c.get("role") + ": " + c.get("traits"));
             list.push(o);
         }
         done["list"] = list; done["problems"] = sys::toUtf8(problems);
+        json(s, done); return;
+    }
+    if (r.path == "/api/pronounce") {                       // DATA\pronounce.txt: how to say words; with "text" it is saved
+        if (!desktop) { fail(s, "this list is edited on the PC itself", 403); return; }
+        const std::string file = sys::join(sys::dataDir(), "pronounce.txt");
+        if (b.has("text")) {
+            const std::string text = b.str("text");
+            if (text.size() > 65536) { fail(s, "the list is too long (64 KB at most)"); return; }
+            if (!sys::writeFile(file, text)) { fail(s, "DATA\\pronounce.txt cannot be written"); return; }
+        }
+        std::string text;
+        if (sys::fileSize(file) <= 65536) sys::readFile(file, text);
+        if (text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);
+        done["text"] = text;
         json(s, done); return;
     }
     if (r.path == "/api/settings") {
@@ -867,6 +885,8 @@ void WebServer::handle(unsigned long long sk, std::string address, bool web, int
         if (b.has("character") && characters::find(b.str("character")).id == b.str("character")) apply("character", b.str("character"), nullptr);
         if (b.has("name_for") && characters::find(b.str("name_for")).id == b.str("name_for")) characters::setCalled(b.str("name_for"), b.str("name"));
         if (b.has("aliases_for") && characters::find(b.str("aliases_for")).id == b.str("aliases_for")) characters::setAliases(b.str("aliases_for"), b.str("aliases"));
+        if (b.has("sound_for") && characters::find(b.str("sound_for")).id == b.str("sound_for"))
+            characters::setSound(b.str("sound_for"), b.num("speed", 0), b.num("pitch", 0));
         oneOf("speech_lang", {"auto", "en", "ru", "uk", "pl", "de", "fr", "es", "it"}, nullptr);
         oneOf("no_russian", {"on", "off"}, nullptr);
         oneOf("adult", {"on", "off"}, nullptr);

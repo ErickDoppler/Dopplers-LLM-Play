@@ -237,6 +237,12 @@ in the release package): it runs on the processor inside the app, choosing a moo
 is also offered. They were made with the Voice Trainer in `trainer\` and `trainer\export_voice.py`, from LibriTTS-R
 recordings (CC BY 4.0). Without the files English is read by a Windows voice.
 
+**Speaks** and **Pitch** (Settings > Characters) set how fast and how high the chosen character is read, with its own
+voices and with Windows voices; a character's file can give its own starting point (`speed:`, `pitch:` in semitones).
+
+**Pronunciations** (Settings > Characters) put right words that are read wrong: one a line, `Valjean = val zhan`. For the
+English voice a single word can be given in sounds (ARPAbet), `Nguyen = /W IH1 N/`. The list is `DATA\pronounce.txt`.
+
 **Also answers to** (Settings > Characters) takes other words that call the chosen character, separated by commas, such as
 "Silverhand, Hey rocker boy, choomba". What you say is sent after about two seconds of quiet, longer when the sentence is plainly
 unfinished; **Waits for pause** makes that shorter or longer.

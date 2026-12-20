@@ -60,6 +60,8 @@ flow_steps=40000
 frames=16000        frames in one batch of the base voice
 adversarial_from=999999999   train the base voice without critics; the published recipe adds them at step 8000,
                     which does not fit 12 GB with 16000 frames and makes training crawl
+vocoder=<file>      start the last audio stage from this vocoder instead of the published one
+vocoder_size=512x8  its width and layers; the published one is 384x8
 ```
 
 A run that has already saved cannot change `frames` or `adversarial_from`; liltts refuses to resume it.

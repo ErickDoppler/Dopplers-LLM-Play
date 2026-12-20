@@ -191,6 +191,31 @@ void setAliases(const std::string& id, const std::string& list) {
     }
     keep("char_aliases", id, out);
 }
+static double limited(double v, double low, double high, double otherwise) {
+    return v >= low && v <= high ? v : v > high ? high : v < low ? low : otherwise;     // the last: not a number
+}
+Sound sound(const Character& c) {
+    Sound s;
+    std::string speed = c.get("speed"), pitch = c.get("pitch");
+    const auto n = names("char_sound");
+    const auto it = n.find(c.id);
+    if (it != n.end()) {
+        const size_t comma = it->second.find(',');
+        if (comma != std::string::npos) { speed = it->second.substr(0, comma); pitch = it->second.substr(comma + 1); s.own = true; }
+    }
+    if (!speed.empty()) s.speed = limited(atof(speed.c_str()), 0.6, 1.6, 1);
+    if (!pitch.empty()) s.pitch = limited(atof(pitch.c_str()), -4, 4, 0);
+    return s;
+}
+void setSound(const std::string& id, double speed, double pitch) {
+    if (!(speed > 0)) { keep("char_sound", id, ""); return; }
+    // in hundredths, written without the locale's decimal mark
+    auto text = [](double v) {
+        const int h = (int)(v * 100 + (v < 0 ? -0.5 : 0.5)), a = h < 0 ? -h : h;
+        return std::string(h < 0 ? "-" : "") + std::to_string(a / 100) + "." + (a % 100 < 10 ? "0" : "") + std::to_string(a % 100);
+    };
+    keep("char_sound", id, text(limited(speed, 0.6, 1.6, 1)) + "," + text(limited(pitch, -4, 4, 0)));
+}
 
 static std::string persona(const Character& c, bool known, const std::string& childAge) {
     std::string p;

@@ -1,6 +1,7 @@
 # Characters of Dopplers LLM Play. One block per character: [id], then "field: value" lines.
 # Fields: name (required), moral (required), refusal (required), role, traits, interests, dislikes, avoid, speech, humor,
 # feelings, redirect, example (may repeat), safety. Lines before the first block apply to every block of this file.
+# speed: 0.6-1.6 and pitch: -4..4 semitones set how the character is read aloud (Settings can override them).
 # audience: child turns on the children's rules. Add your own characters here or in a new .txt file in this folder.
 # restrictions: none = no safety rules and no check of messages (never applies to children's characters)
 category: Everyday

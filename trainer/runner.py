@@ -3,7 +3,8 @@
     python runner.py <project folder>
 
 A project that holds a v2.ini is trained as liltts v2 (from scratch, with the flow stage); its keys, all
-optional: data (prepared data of another project), flow_steps, frames (per batch of the base voice), adversarial_from.
+optional: data (prepared data of another project), flow_steps, frames (per batch of the base voice), adversarial_from,
+vocoder (a vocoder file to start from instead of the published one) and vocoder_size (its WIDTHxLAYERS).
 
 Every stage continues where it stopped, so this can be killed and started again at any time. A file
 named PAUSE in the project folder makes it save and exit. With run hours set in project.ini
@@ -145,6 +146,8 @@ class Training:
         if self.v2:
             self.code = place("code_v2", "dist/trial-liltts/code-v2")
             self.english_code = place("english_code_v2", "dist/trial-train/code-en-v2")
+        self.vocoder = Path(self.new["vocoder"]) if self.new.get("vocoder") else self.checkpoints / "vocoder.pt"
+        self.vocoder_size = self.new.get("vocoder_size") or "384x8"
         self.log_path = self.project / "log.txt"
         self.halt = self.project / "PAUSE"
         self.data = Path(self.new["data"]) if self.new.get("data") else self.project / "data"
@@ -183,7 +186,7 @@ class Training:
     def check(self):
         if self.v2 and self.emotional:
             raise Failed("A v2 project cannot take an emotional set yet; leave that field empty.")
-        published = "vocoder.pt" if self.v2 else "base/last.pt"      # v2 learns its base voice from scratch
+        published = self.vocoder if self.v2 else "base/last.pt"      # v2 learns its base voice from scratch
         for path, what in ((self.python, "the training environment"), (self.code / "src/liltts", "the liltts code"),
                            (self.checkpoints / published, "the published checkpoints"),
                            (self.checkpoints / "base/config.json", "the base configuration")):
@@ -422,7 +425,7 @@ class Training:
     def head(self):
         model, data = self.audio_inputs()
         arguments = [HERE / "stages/head.py", model, data, self.project / "runs/head",
-                     "--vocoder", self.checkpoints / "vocoder.pt",
+                     "--vocoder", self.vocoder,
                      *(["--head-prosody", "own", "--bf16"] if self.v2 else ["--init", self.checkpoints / "head.pt"]),
                      "--steps", self.number("head_steps", 20000), "--halt-file", self.halt]
         if (data / "strengths.json").exists():
@@ -441,8 +444,8 @@ class Training:
             voice = json.loads(handle.readline()).get("speaker") or self.main_voice
         arguments = [HERE / "stages/generator.py", model, data, self.project / "runs/generator",
                      *(["--flow", self.project / "runs/flow/flow.pt", "--head-prosody", "own", "--bf16"] if self.v2
-                       else ["--head", self.project / "runs/head/head.pt"]), "--vocoder", "384x8",
-                     "--vocoder-init", self.checkpoints / "vocoder.pt", "--critics", self.checkpoints / "vocoder-critics.pt",
+                       else ["--head", self.project / "runs/head/head.pt"]), "--vocoder", self.vocoder_size,
+                     "--vocoder-init", self.vocoder, "--critics", self.checkpoints / "vocoder-critics.pt",
                      "--mrd", 0.5 if self.v2 else 0.1, "--ssim", 0 if self.v2 else 1, "--gvar", 0 if self.v2 else 0.5,
                      "--lr", "1e-4",
                      "--steps", self.number("generator_steps", 20000), "--voice", voice, "--halt-file", self.halt]
