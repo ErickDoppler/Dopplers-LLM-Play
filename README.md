@@ -61,7 +61,7 @@ to open it, right-click to exit (or change what the close button does in Setting
 while it works, amber when it waits for your answer and red when the model could not start. `--tray` starts it hidden.
 
 ## Other models, and switching
-**Settings > Models > Downloads > Other downloads** offers Inkling-2-Mini (about 18 GB, with its own engine; a PC that
+**Settings > Models > Downloads > Other models** offers Inkling-2-Mini (about 18 GB, with its own engine; a PC that
 cannot run Qwen4 gets it ticked on the first start instead) and three third-party **uncensored** builds of it: Abiray
 (IQ4_NL, 14.9 GB), AtomicChat (Q4_K, 16.5 GB) and nokeepai Unbound v3.1 (Q4_K_M, 17.8 GB, not run here). The picture
 input file serves all of them. Their refusals are removed, so they also follow harmful requests; neither Thinking
@@ -69,8 +69,9 @@ Machines Lab nor this app has made or checked them. Nothing is selected for you.
 
 
 ## Qwen4-35B-A3B (NVIDIA cards)
-In **Settings > Models > Downloads** tick one size; the engine and the shared files are ticked with it, and the button
-shows the total. Nothing else has to be installed or copied.
+In **Settings > Models > Downloads** every language model has a box of its own, and everything else is in two: **Core files**
+(engines, shared files, picture generator) and **Voice**. Tick one size; Core files is ticked with it, and the button shows
+the total. Nothing else has to be installed or copied.
 
 | Size | Model file | Speed on an RTX 3080 Ti 12 GB (chat) | Picks the same next word as the original* |
 |---|---|---|---|
@@ -223,7 +224,7 @@ voices are part of the first-start download (see `LICENSE-third-party.txt`). The
 the app runs them itself (speech recognition with `whisper.cpp` built in, `third_party/whisper.cpp`; the voices and the
 detector in `src/tts`), with no Python and no other runtime.
 
-With the download "Voice input: speech detector", in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
+With the **Voice** download, in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
 processor): a barking dog, chimes and knocks are not taken for words. **Only a human voice** in Settings > Characters turns it off.
 
 After a task (the assistant used a tool) an answer longer than two sentences is not read out: you hear that it is done and to
@@ -232,10 +233,10 @@ check the chat. Say "read it" to hear the whole answer. Ordinary conversation is
 **Voice engine** and **Voice** (Settings > Characters) choose what reads the answers. Automatic gives each character a man's or a
 woman's voice (the `voice:` line in DATA\personas) from the voices Windows has for the language of the answer.
 Ukrainian answers are read by **Ukrainian with emotions**, an engine of its own ([liltts](https://github.com/skypro1111/liltts), the voices Siren and Boyd,
-in the download "Spoken answers: Ukrainian voice with emotions"): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
+in the **Voice** download): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
 
-**English answers are read by the app's own voices** too (`MODEL\liltts-en`, the download
-"Spoken answers: English voice"): six voices, four women and two men, chosen under **English voice**, where **Windows voice**
+**English answers are read by the app's own voices** too (`MODEL\liltts-en`, in the
+**Voice** download): six voices, four women and two men, chosen under **English voice**, where **Windows voice**
 is also offered. They were made with the Voice Trainer in `trainer\` and `trainer\export_voice.py`, from speech made with
 [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), not from recordings of real people. Without the files English is read by a Windows voice.
 

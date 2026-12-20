@@ -393,7 +393,7 @@ pre button.pvOpen{right:68px}
    <div id="cardNote" class="meta"></div>
    <div id="cardWarn" class="err"></div>
    <div id="packs"></div>
-   <details id="morePacks"><summary>Other downloads (optional)</summary><div id="packsMore"></div></details>
+   <details id="morePacks"><summary>Other models (optional)</summary><div id="packsMore"></div></details>
    <div id="dlFoot"><div id="dlbox"></div>
    <div class="right"><button class="primary" id="dlStart">Download selected</button><button id="dlCancel">Cancel download</button></div></div>
   </div></div>
@@ -1399,14 +1399,50 @@ const PLAIN = ["reasoning", "context", "web", "web_tls", "anonymous", "web_port"
 const cardOf = s => +store.get("card") || (mb => mb > 20000 ? 3 : mb > 13000 ? 2 : 1)(Math.max(0, ...s.devices.map(d => d.mb)));
 const SD_PACKS = ["sd", "sd-cuda", "sdxl"], isQwen = id => id === "strata" || id.startsWith("qwen4");
 const unused = (s, p) => s.settings.image_internal === "off" && SD_PACKS.includes(p.id);     // without the built-in generator
-// Qwen4 is the main model. Inkling-2-Mini waits under "Other downloads", except on a PC that cannot run Qwen4.
-const INKLING_PACKS = ["engine", "model", "vision"];
+// The list has one box for each language model and two for everything else: "Core files" (engines, what the models share,
+// the picture generator with its libraries) and "Voice". Qwen4 is the main model: Inkling-2-Mini waits under
+// "Other models", except on a PC that cannot run Qwen4.
 const qwenRuns = s => s.ramGB >= 60 && s.packs.some(p => p.id === "strata");
-const inSet = (s, p) => INKLING_PACKS.includes(p.id) ? !qwenRuns(s) : p.card > 0 && p.card <= cardOf(s) && !unused(s, p) && !(isQwen(p.id) && !qwenRuns(s));
-const ticked = () => [...document.querySelectorAll("#downloads input:checked:not(:disabled)")].map(c => c.value);
+const groupOf = p => p.id.startsWith("voice-") ? "voice" : ["strata", "qwen4", "engine", "vision", ...SD_PACKS].includes(p.id) ? "core" : "model";
+function inSet(s, p) {                      // what a new installation on this PC is offered
+  if (groupOf(p) === "voice") return true;
+  if (p.id === "model") return !qwenRuns(s);
+  if (groupOf(p) === "model") return p.card > 0 && p.card <= cardOf(s) && !(isQwen(p.id) && !qwenRuns(s));
+  if (p.id === "strata" || p.id === "qwen4") return qwenRuns(s);
+  if (p.id === "engine" || p.id === "vision") return !qwenRuns(s);
+  return !unused(s, p);
+}
+// the parts of a group: what this PC is offered, and whatever the ticked models cannot work without
+function groupPacks(s, group) {
+  if (group === "voice") return s.packs.filter(p => groupOf(p) === "voice");
+  const models = [...document.querySelectorAll("#downloads input[data-model]:checked")].map(c => s.packs.find(p => p.id === c.value)).filter(Boolean);
+  const ids = new Set(models.flatMap(m => m.needs));
+  if (ids.has("engine")) ids.add("vision");           // Inkling's way of looking at pictures
+  return s.packs.filter(p => groupOf(p) === "core" && !unused(s, p) && (inSet(s, p) || ids.has(p.id)));
+}
+const ticked = () => {
+  const s = state.setup, ids = new Set();
+  for (const c of document.querySelectorAll("#downloads input:checked:not(:disabled)"))
+    for (const id of c.dataset.group ? c.dataset.ids.split(",") : [c.value]) ids.add(id);
+  return [...ids].filter(id => s.packs.some(p => p.id === id && !p.installed));
+};
 const gb = b => b >= 1e9 ? (b / 1073741824).toFixed(1) + " GB" : Math.ceil(b / 1048576) + " MB";
+// the two group boxes say what they hold now and how much of it is still to be fetched
+function refreshGroups(s) {
+  for (const c of document.querySelectorAll("#downloads input[data-group]")) {
+    const parts = groupPacks(s, c.dataset.group), left = parts.filter(p => !p.installed);
+    c.dataset.ids = parts.map(p => p.id).join(",");
+    if (c.disabled && left.length) c.checked = true;          // something was added to it
+    c.disabled = !left.length; if (!left.length) c.checked = true;
+    const bytes = left.reduce((sum, p) => sum + p.bytes, 0), row = c.parentElement;
+    row.querySelector("b").textContent = c.dataset.title + (left.length ? " — " + gb(bytes) : " ✓ installed");
+    row.querySelector("ul").replaceChildren(...parts.map(p => el("li", "", p.label + " — " + p.size + (p.installed ? " ✓" : ""))));
+  }
+}
 function downloadTotal() {
-  const s = state.setup, ids = new Set(ticked());
+  const s = state.setup;
+  refreshGroups(s);
+  const ids = new Set(ticked());
   for (const p of s.packs) if (ids.has(p.id)) for (const n of p.needs) ids.add(n);
   const bytes = s.packs.filter(p => ids.has(p.id) && !p.installed).reduce((sum, p) => sum + p.bytes, 0);
   const all = s.packs.every(p => p.installed || ids.has(p.id) === inSet(s, p));
@@ -1424,27 +1460,34 @@ function renderDownloads() {
   for (const b of $("cardTabs").children) b.classList.toggle("on", +b.dataset.card === card);
   $("cardNote").textContent = "This PC: " + (s.devices.length ? s.devices.map(d => d.name + ", " + Math.round(d.mb / 1024) + " GB").join(", ") : "no NVIDIA card found yet") +
     "; " + s.ramGB.toFixed(0) + " GB of memory; " + s.diskFreeGB.toFixed(0) + " GB free on this disk.";
-  const english = window.speechSynthesis ? speechSynthesis.getVoices().filter(v => v.localService && v.lang.toLowerCase().startsWith("en")).length : 0;
-  if (redraw(box, [card, s.settings.image_internal, s.packs.map(p => p.id + p.installed), english > 0])) {
+  if (redraw(box, [card, s.settings.image_internal, s.packs.map(p => p.id + p.installed)])) {
     more.textContent = "";
-    for (const p of s.packs) {
-      if (unused(s, p)) continue;
-      const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id;
+    const models = s.packs.filter(p => groupOf(p) === "model");
+    for (const p of models) {
+      const row = el("label", "pack"), c = el("input"); c.type = "checkbox"; c.value = p.id; c.dataset.model = "1";
       c.checked = p.installed || inSet(s, p); c.disabled = p.installed;      // what is there shows as ticked
       const t = el("div", "", p.label + " — " + p.size + (p.installed ? " ✓ installed" : ""));
-      t.append(el("small", "", p.note)); row.append(c, t); (inSet(s, p) ? box : more).append(row);
-      c.onchange = () => {        // what the choice cannot work without is ticked with it
-        if (c.checked) for (const id of p.needs) { const n = $("downloads").querySelector('input[value="' + id + '"]'); if (n && !n.disabled) n.checked = true; }
+      t.append(el("small", "", p.note)); row.append(c, t);
+      (p.installed || inSet(s, p) || (qwenRuns(s) && isQwen(p.id)) ? box : more).append(row);
+      c.onchange = () => {        // a model cannot work without the core files
+        const core = $("downloads").querySelector('input[data-group="core"]');
+        if (c.checked && core) core.checked = true;
         downloadTotal();
       };
     }
-    // spoken English comes with Windows: it is listed with the rest, with nothing to download
-    const note = (where, ticked, title, small) => { const row = el("label", "pack"), c = el("input"), t = el("div", "", title);
-      c.type = "checkbox"; c.checked = ticked; c.disabled = true; t.append(el("small", "", small)); row.append(c, t); where.append(row); };
-    note(box, english > 0, "Spoken answers: English voice — built into Windows" + (english ? " ✓ installed" : " (none found)"),
-      english ? "Nothing to download." : "Add one in Windows Settings > Time & language > Speech.");
-    note(more, false, "Spoken answers in other languages — from Windows",
-      "Our voice engine speaks Ukrainian only. For other languages add a voice in Windows Settings > Time & language > Speech. Listening already understands them.");
+    const group = (name, title, small) => {
+      const row = el("label", "pack"), c = el("input"), t = el("div"), inside = el("details"), head = el("summary", "", "What is inside");
+      c.type = "checkbox"; c.checked = true; c.dataset.group = name; c.dataset.title = title;
+      inside.append(head, el("ul")); inside.onclick = e => e.stopPropagation();
+      t.append(el("b"), el("small", "", small), inside); row.append(c, t); box.append(row);
+      c.onchange = () => {
+        if (name === "core" && !c.checked)
+          for (const m of $("downloads").querySelectorAll("input[data-model]:not(:disabled)")) m.checked = false;
+        downloadTotal();
+      };
+    };
+    group("core", "Core files", "Everything the language models need to work: the engines with their CUDA libraries, the files the models share, and the picture generator with its image model.");
+    group("voice", "Voice", "Talk to it and hear it answer: speech recognition, the noise filter, and the Ukrainian and English voices. Other languages are read by Windows voices.");
   }
   downloadTotal();
   const d = s.download, db = $("dlbox"); db.textContent = "";
@@ -2503,7 +2546,7 @@ $("hfPause").onchange = () => store.set("hf:pause", $("hfPause").value);
 $("hfPause").value = store.get("hf:pause") || "";
 function hfVoices() {
   $("hfOnlyVoice").checked = store.get("hf:onlyvoice") !== "off"; $("hfOnlyVoice").disabled = !(state && state.vad);
-  $("hfOnlyVoiceText").textContent = "Only a human voice (ignore barking and other noise)" + (state && state.vad ? "" : ": download the speech detector under Models");
+  $("hfOnlyVoiceText").textContent = "Only a human voice (ignore barking and other noise)" + (state && state.vad ? "" : ": download Voice under Models");
   $("hfWindow").value = store.get("hf:window") || "60"; $("hfSpeak").checked = store.get("hf:speak") !== "off"; $("hfNoise").value = store.get("hf:noise") || ""; $("hfOn").checked = hfOn();
   const box = $("hfVoice"); box.textContent = "";
   const add = (value, text) => { const o = el("option", "", text); o.value = value; box.append(o); };
