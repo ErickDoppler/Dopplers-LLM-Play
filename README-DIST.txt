@@ -26,17 +26,18 @@ Full text and sources: https://github.com/ErickDoppler/Dopplers-LLM-Play
 4. Closing the window keeps the app in the system tray. Right-click the tray icon to exit.
    The globe button opens a browser inside the window: the assistant can read pages, click, fill forms, look at
    network requests and record or replay scenarios. It asks first (Settings > Allowed tools > Browser).
-   The microphone button (or Ctrl+M) writes what you say into the message box; its speech model is
+   The microphone button (or Ctrl+M) switches between not listening (crossed out), listening for the
+   character's name (microphone) and listening to everything (stop square). Its speech model is
    part of the first-start download (Settings > Models). It needs a processor with AVX2.
    Search chats (above the chat list) finds an old answer. Set a chat's Project button to a folder to ask about the
    documents and books in it (PDF, DOC, DOCX, FB2 and more); the Read button shows their text beside the chat.
    Settings > Characters chooses who answers, children's characters included.
-   A speech detector keeps barking and other noise from counting as speech, in hands-free talk and with the microphone
-   button. A recording made with the button ends when you stop talking and is sent, if the message box was empty.
-   In hands-free talk, Ukrainian answers are spoken with emotions, and English ones by the app's own voices: four
+   A speech detector keeps barking and other noise from counting as speech. What you say is sent when you
+   stop talking.
+   Ukrainian answers are spoken with emotions, and English ones by the app's own voices: four
    women and two men. Both come with the first-start download. A Windows voice can be chosen instead under Settings > Characters,
    where each character's speed and pitch are set too, and words can be given a pronunciation.
-   The headphones button is hands-free talk: say the character's name (Nova by default), then speak.
+   The headphones button turns spoken answers on and off. The name to say is Nova by default.
    Settings > Local API lets other programs on this PC use the model (OpenAI-compatible).
 5. In the chat, "/image your description" sends your words straight to the picture generator.
 6. Settings > Models also offers uncensored third-party builds of the model. The list at the top of the window

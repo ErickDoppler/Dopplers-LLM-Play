@@ -224,7 +224,7 @@ voices are part of the first-start download (see `LICENSE-third-party.txt`). The
 the app runs them itself (speech recognition with `whisper.cpp` built in, `third_party/whisper.cpp`; the voices and the
 detector in `src/tts`), with no Python and no other runtime.
 
-With the **Voice** download, in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
+With the **Voice** download, whenever the microphone listens, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
 processor): a barking dog, chimes and knocks are not taken for words. **Only a human voice** in Settings > Characters turns it off.
 
 After a task (the assistant used a tool) an answer longer than two sentences is not read out: you hear that it is done and to
@@ -250,17 +250,21 @@ English voice a single word can be given in sounds (ARPAbet), `Nguyen = /W IH1 N
 "Silverhand, Hey rocker boy, choomba". What you say is sent after about two seconds of quiet, longer when the sentence is plainly
 unfinished; **Waits for pause** makes that shorter or longer.
 
-The headphones button by the message box (or **Settings > Characters > Hands-free**) keeps the microphone on and waits for a
-name: say "Nova, what's the weather like on Mars?". Each character can be given its own name in the **Name** field; without
+The **microphone button** by the message box (or Ctrl+M) switches between three states: **crossed out**, it does not listen;
+a **microphone**, it waits for a name; a **stop square**, it listens to everything and sends each sentence, no name needed.
+**Settings > Characters > Hands-free** switches the waiting for a name on and off. The **headphones button** turns spoken
+answers on and off, for typed messages too.
+
+In the name state say "Nova, what's the weather like on Mars?". Each character can be given its own name in the **Name** field; without
 one it is Nova for Default and the character's own name for the others. A soft rising sound says it is listening; you can
 then talk on without the name for one minute (30 seconds to 5 minutes) after each reply has ended, and a falling sound says it
 stopped. Say "goodbye" to end sooner, "stop" to stop an answer, "new chat" or "repeat". Answers are read aloud
-(Ukrainian and English by the app's own voices) unless you turn that off; while it speaks it does not listen (press Esc to hush it). Your words appear in the
+(Ukrainian and English by the app's own voices) while the headphones button is on; while it speaks it does not listen (press Esc to hush it). Your words appear in the
 message box while you are still talking. The **voice scope**
 above the message box shows what the microphone hears and what is happening with it. It finds out your language
 by itself; setting **I speak** saves about a second a sentence. **Never Russian** (on by default) keeps Russian out: answers
 follow the language of your message, Russian messages are answered in Ukrainian, Cyrillic speech is heard as Ukrainian, and a Russian text is never read aloud. The speech model stays loaded while
-hands-free is on (about 700 MB). Hum below 150 Hz is cut off and **Noise filter** sets how loud speech must be; and **Then listens: only after the name** turns the
+the microphone listens (about 700 MB). Hum below 150 Hz is cut off and **Noise filter** sets how loud speech must be; and **Then listens: only after the name** turns the
 window off. A very long chat answers slowly: "new chat" helps. Speech is read on this PC and the sound is not kept. Needs the speech model download. After starting the app, click once in the
 window if the line above the message box asks for it.
 
@@ -322,9 +326,8 @@ password switch on, scenarios and the chat history hold passwords as plain text.
 purchase or deletion may not be reversible. Sending and publishing are still asked.
 
 ## Voice input
-The **microphone button** by the message box (or Ctrl+M) records until you stop talking (the speech detector ignores barking and
-machines); what you said is then sent if the box was empty. Press it again to stop at once, Esc to cancel. Then the words are only put
-into the message box for you to check and send. A **right click** on the button chooses which microphone to use.
+The microphone button's three states are described under Hands-free talk above. What is heard appears in the message box and is
+sent when you stop talking. A **right click** on the button chooses the state and which microphone to use.
 
 The first-start download includes what it needs (also under **Settings > Models > Downloads**): the Whisper large-v3-turbo
 model (574 MB). The app reads it with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), which is built in and runs on the

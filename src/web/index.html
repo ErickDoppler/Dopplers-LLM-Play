@@ -190,6 +190,7 @@ details div{white-space:pre-wrap;border-left:2px solid var(--line);padding-left:
 #charText{white-space:pre-wrap;font-size:12px;background:var(--code);padding:10px;border-radius:8px}
 .who{font-size:12px;color:var(--acc);margin-bottom:2px}
 #hfBtn.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+#hfBtn:not(.on){opacity:.4}
 #hfLine{display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;color:var(--dim);padding:6px 14px;cursor:pointer}
 #hfLine[hidden]{display:none}
 #hfLine.open{color:var(--acc)}
@@ -298,8 +299,8 @@ pre button.pvOpen{right:68px}
     <button id="attach" title="Attach pictures or text files">+</button>
     <input type="file" id="file" multiple hidden>
     <textarea id="text" rows="1" placeholder="Message, or /image description" title="/image sends your words straight to the picture generator. Options: --portrait --landscape --wide --tall --size 320x320 --seed N. Also: negative prompt: ..., pre prompt: ..."></textarea>
-    <button id="hfBtn" type="button" title="Hands-free: say the name and talk. Click to switch on or off." hidden>&#127911;</button>
-    <button id="mic" type="button" title="Speak your message (Ctrl+M starts and stops, Esc cancels). Right click chooses the microphone and turns listening on or off." hidden>&#127908;</button>
+    <button id="hfBtn" type="button" title="Spoken answers" hidden>&#127911;</button>
+    <button id="mic" type="button" title="Microphone" hidden>&#127908;</button>
     <select id="effort" title="How long the model thinks before answering">
      <option value="auto">think: auto</option><option value="none">none</option><option value="low">low</option>
      <option value="medium">medium</option><option value="high">high</option><option value="max">max</option>
@@ -1804,6 +1805,7 @@ const send = act(async () => {
   const text = $("text").value;
   if (!text.trim() && !pending.length) return;
   const effort = $("effort").value;
+  if (hfTalks() && me && me.kind !== "guest") hfWaiting = { chat: chatId, count: chat ? chat.messages.length : 0 };
   await post("/api/send", { chat: chatId, text, files: pending.map(p => p.path), reasoning: effort === "auto" ? "" : effort });
   $("text").value = ""; pending = []; renderPending(); grow();
 });
@@ -1821,28 +1823,7 @@ $("text").onkeydown = e => {
 $("text").onpaste = e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); upload(f); } };
 $("attach").onclick = () => $("file").click();
 
-// voice input: recorded here, turned into text by the app, put into the message box for the user to check and send
-let micRec = null, micBusy = false, micDrop = false, micTimer = null, micAuto = false, micHears = null;    // micAuto: it ended by itself
-function micLook() {
-  const b = $("mic");
-  b.classList.toggle("on", !!micRec); b.disabled = micBusy;
-  b.innerHTML = micRec ? "&#9632;" : micBusy ? "&#8230;" : "&#127908;";
-}
-async function wavOf(blob) {                                  // 16 kHz mono, as the speech engine takes it
-  const ctx = new AudioContext();
-  const heard = await ctx.decodeAudioData(await blob.arrayBuffer());
-  ctx.close();
-  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(heard.duration * 16000)), 16000);
-  const src = off.createBufferSource(); src.buffer = heard; src.connect(off.destination); src.start();
-  const pcm = (await off.startRendering()).getChannelData(0);
-  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
-  const tag = (at, s) => { for (let i = 0; i < 4; i++) v.setUint8(at + i, s.charCodeAt(i)); };
-  tag(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); tag(8, "WAVE"); tag(12, "fmt "); v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true);
-  v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, pcm.length * 2, true);
-  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
-  return v.buffer;
-}
+// voice input: the microphone button switches between not listening, listening for the name and listening to everything
 // the input chosen with a right click; the system's default when none is, or when that one is gone
 async function micOpen() {
   const id = store.get("mic");
@@ -1862,57 +1843,13 @@ async function micSources(x, y) {
   if (!inputs.length) return tell("No microphone was found.");
   const chosen = inputs.some(d => d.deviceId === store.get("mic")) ? store.get("mic") : "";
   const entry = (id, name) => [(id === chosen ? "✓ " : "") + name, () => store.set("mic", id)];
-  showMenu(x, y, [[micRec || hfOn() ? "Turn off listening" : "Turn on listening (hands-free)",
-    () => { if (micRec) { micStop(false); if (hfOn()) hfSet(false); } else hfSet(!hfOn()); }], entry("", "System default"), ...inputs.map((d, i) => entry(d.deviceId, d.label || "Microphone " + (i + 1)))], "Microphone");
+  showMenu(x, y, [["Not listening", () => hfSet("")], ["Listen for the name", () => hfSet("on")], ["Listen to everything", () => hfSet("all")], entry("", "System default"), ...inputs.map((d, i) => entry(d.deviceId, d.label || "Microphone " + (i + 1)))], "Microphone");
 }
 $("mic").oncontextmenu = e => { e.preventDefault(); micSources(e.clientX, e.clientY); };
-function micStop(drop) { if (micRec) { micDrop = drop; micRec.stop(); } }
-async function micToggle() {
-  if (micBusy) return;
-  if (micRec) return micStop(false);
-  if (!state || !state.voice) return tell("Voice input needs a download: Settings > Models > Downloads.");
-  let stream;
-  try { stream = await micOpen(); }
-  catch (e) { return tell("The microphone cannot be used: " + e.message); }
-  const parts = [], rec = new MediaRecorder(stream);
-  rec.ondataavailable = e => parts.push(e.data);
-  const seen = new AudioContext(), draft = $("text").value.trim() || pending.length;
-  let unlive = () => {};
-  rec.onstop = async () => {
-    clearTimeout(micTimer);
-    stream.getTracks().forEach(t => t.stop());
-    micRec = null;
-    unlive(); scopeOff(); seen.close();
-    if (hf) scopeOn(hf.ctx, humFilter(hf.ctx, hf.ctx.createMediaStreamSource(hf.stream)));
-    hfLook();
-    if (micDrop) return micLook();
-    micBusy = true; micLook();
-    try {
-      const wav = await wavOf(new Blob(parts));
-      // words already shown while recording came from a voice: they are not judged a second time and thrown away
-      const yes = !!(micHears && micHears.words) || await hfIsVoice([Float32Array.from(new Int16Array(wav, 44), v => v / 32768)], 16000);
-      const r = yes ? await post("/api/voice", wav, true) : { text: "" };
-      // nothing but noise: the box stays as it is, without a word about it
-      if (r.text && !hfNoise(r.text.replace(/[\[(][^\])]*[\])]|\*[^*]*\*/g, " "))) {
-        const t = $("text"), at = t.selectionStart ?? t.value.length, before = t.value.slice(0, at), after = t.value.slice(t.selectionEnd ?? at);
-        const add = (before && !/\s$/.test(before) ? " " : "") + r.text;
-        t.value = before + add + after; t.selectionStart = t.selectionEnd = before.length + add.length;
-        grow(); t.focus();
-        // said and then quiet: it is sent, unless something was already waiting to be sent or an answer is running
-        if (micAuto && !draft && !hfAnswering()) send();
-      }
-    } catch (e) { await tell(e.message); }
-    micBusy = false; micLook();
-  };
-  micDrop = false; micAuto = false; micRec = rec; rec.start(); micLook();
-  const heardBy = humFilter(seen, seen.createMediaStreamSource(stream));
-  scopeOn(seen, heardBy); unlive = liveRecording(seen, heardBy); hfLook();
-  micTimer = setTimeout(() => micStop(false), 300000);
-}
-$("mic").onclick = micToggle;
+const micCycle = () => hfSet({ "": "on", on: "all", all: "" }[hfMode()]);
+$("mic").onclick = micCycle;
 addEventListener("keydown", e => {
-  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyM" && !$("mic").hidden) { e.preventDefault(); micToggle(); }
-  else if (e.key === "Escape" && micRec) micStop(true);
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyM" && !$("mic").hidden) { e.preventDefault(); micCycle(); }
 });
 $("file").onchange = e => { upload([...e.target.files]); e.target.value = ""; };
 document.ondragover = e => e.preventDefault();
@@ -1950,7 +1887,9 @@ for (const b of $("tabs").children) b.onclick = () => tab(b.dataset.tab);
 let hfNoteUntil = 0, hfWas = { busy: false, chat: "" };
 function hfTell(note) { hfNote = note; hfNoteUntil = performance.now() + 7000; }
 let hf = null, hfStarting = false, hfUntil = 0, hfWaiting = null, hfSpeaking = false, hfNote = "", hfLast = "", hfFull = "", hfWork = 0, hfChain = Promise.resolve();
-const hfOn = () => store.get("hf") === "on";
+const hfMode = () => ["on", "all"].includes(store.get("hf")) ? store.get("hf") : "";   // "on": for the name, "all": everything
+const hfOn = () => !!hfMode();
+const hfTalks = () => store.get("hf:speak") !== "off";                                    // the headphones button
 const hfSeconds = () => store.get("hf:window") === "name" ? 8 : +store.get("hf:window") || 60;
 const hfName = () => (state && state.character && state.character.called) || "Nova";
 const hfNames = () => [hfName(), ...String((state && state.character && state.character.aliases) || "").split(",")].map(x => x.trim()).filter(Boolean);
@@ -1979,42 +1918,6 @@ function liveClear() {
   liveBase = null; t.classList.remove("live");
 }
 const liveRead = (chunks, rate) => post("/api/voice?live=1", hfWav(chunks, rate), true).then(r => liveClean(r.text || "")).catch(() => null);
-// while the microphone button records: what is said is shown as it goes; the whole recording is read again at the end
-function liveRecording(ctx, source) {
-  const node = ctx.createScriptProcessor(4096, 1, 1), me_ = { chunks: [], from: 0, done: "", at: 0, busy: false, quiet: 0, loud: false, on: true,
-    ctx, words: "", floor: 0.01, heard: 0, silent: 0, total: 0 };
-  micHears = me_;
-  source.connect(node); node.connect(ctx.destination);
-  node.onaudioprocess = x => {
-    const data = new Float32Array(x.inputBuffer.getChannelData(0)), each = data.length / ctx.sampleRate;
-    let sum = 0; for (const v of data) sum += v * v;
-    me_.chunks.push(data);
-    if (!me_.on) return;
-    const level = Math.sqrt(sum / data.length);
-    if (level < me_.floor) me_.floor = level; else if (!me_.heard) me_.floor = me_.floor * 0.995 + level * 0.005;
-    const voice = hfVoiceNow(me_, data), room = hfRoom(me_, level);
-    const talk = level > Math.max(hfGate(), hfVadWanted() ? room * (me_.heard ? 1.15 : 1.35) : me_.floor * 3) && voice > (me_.heard ? 0.35 : 0.5);
-    me_.total += each; me_.run = talk ? (me_.run || 0) + each : 0;
-    if (talk && (me_.run >= 0.2 || !hfVadWanted())) { me_.heard += each; me_.silent = 0; } else me_.silent += each;
-    if (me_.heard > 0.3 && me_.silent > hfPause(me_.words) && !me_.run) { me_.on = false; micAuto = true; micStop(false); return; }
-    if (me_.heard <= 0.3 && me_.total > 30) { me_.on = false; micStop(true); return; }     // nobody spoke
-    if (Math.sqrt(sum / data.length) > 0.01) { me_.quiet = 0; me_.loud = true; } else me_.quiet += each;
-    const long = (me_.chunks.length - me_.from) * each;
-    if (me_.busy || !me_.loud || (me_.chunks.length - me_.at) * each < 0.8) return;
-    const end = me_.chunks.length, finish = long > 9 || (long > 4 && me_.quiet > 0.3);     // a finished stretch is not read again
-    me_.busy = true; me_.at = end;
-    const part = me_.chunks.slice(me_.from, end);
-    hfIsVoice(part, ctx.sampleRate).then(yes => yes ? liveRead(part, ctx.sampleRate) : "").then(words => {
-      me_.busy = false;
-      if (!me_.on || words === null) return;
-      const all = (me_.done + " " + words).trim();
-      me_.words = all;
-      if (finish) { me_.done = all; me_.from = end; me_.loud = false; }
-      liveShow(all);
-    });
-  };
-  return () => { me_.on = false; node.onaudioprocess = null; liveClear(); };
-}
 // ---------- hum filter: low rumble and mains hum are cut off before anything listens ----------
 function humFilter(ctx, source) {
   let from = source;
@@ -2046,7 +1949,7 @@ function scopeOn(ctx, source) {
 const scopeOff = () => { scope = null; };
 const scopeSilent = () => !!scope && performance.now() - scope.signal > 3000;
 // a voice right now, as the listening itself judges it (not just any sound)
-const hearsVoice = () => micRec ? !!micHears && micHears.heard > 0 && micHears.silent < 0.5 : !!hf && hf.speech.length > 0 && hf.quiet < 0.5;
+const hearsVoice = () => !!hf && hf.speech.length > 0 && hf.quiet < 0.5;
 function scopeDraw() {                              // green where a voice was heard, a flat grey line everywhere else
   const c = $("scope"), g = c.getContext("2d"), w = c.width, h = c.height, mid = h / 2;
   const tall = v => Math.min(mid - 3, Math.sqrt(v) * mid * 2.2);
@@ -2143,7 +2046,7 @@ function hfFrame(data) {
   const e = hf; if (!e) return;
   const sounding = hfSounding();
   if (sounding) e.deafUntil = Math.max(e.deafUntil, performance.now() + 900);     // the sound still hangs in the room
-  if (performance.now() < e.deafUntil || micRec) { if (e.speech.length) liveClear(); e.speech = []; e.pre = []; e.voiced = 0; return; }
+  if (performance.now() < e.deafUntil) { if (e.speech.length) liveClear(); e.speech = []; e.pre = []; e.voiced = 0; return; }
   let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
   const level = Math.sqrt(sum / data.length), length = data.length / e.ctx.sampleRate;
   // the room's own noise; it is not learned from the talk itself, or a long sentence would raise the bar over its own quiet words
@@ -2238,7 +2141,7 @@ function hfCalled(text) {
 async function hfHeard(text, wasOpen, loudness) {
   text = liveClean(text);                              // "(music)", "[noise]"
   if (hfIsEcho(text)) { liveClear(); hfTell("Ignored my own voice"); return; }
-  const open = wasOpen || !!hfUntil, at = hfCalled(text);
+  const all = hfMode() === "all", open = all || wasOpen || !!hfUntil, at = hfCalled(text);
   if (!at && !open) { if (text) hfTell("Heard “" + text.slice(0, 60) + "” — say “" + hfName() + "” first"); return; }     // not for us: shown a moment, then forgotten
   let said = text;
   if (at) {
@@ -2249,10 +2152,11 @@ async function hfHeard(text, wasOpen, loudness) {
   const plain = hfPlain(said).replace(/^(.+?)( \1)+$/, "$1");             // "Goodbye. Goodbye."
   if (/^(you|thank you|thanks|thanks for watching|bye bye|продолжение следует|субтитры.*)?$/.test(plain) && !at) return;   // what the reader hears in noise
   if (at && hfSame(said).replace(new RegExp(hfSame(at.name), "g"), "") === "") said = "";   // "Nova, Nova"
-  hfOpen(); hfTell(said ? "Heard: " + said : "");
+  if (!all) hfOpen();
+  hfTell(said ? "Heard: " + said : "");
   if (!plain) return;
   if (/^(stop|стоп|стій|хватит|тихо|enough|be quiet)$/.test(plain)) { if (hfAnswering()) await post("/api/stop", { chat: chatId }); hfWaiting = null; return; }
-  if (/^(goodbye|good bye|bye|that s all|that is all|thank you that s all|stop listening|пока|до свидания|это все|все спасибо|до побачення|бувай|це все)$/.test(plain)) { hfClose(); hfNote = ""; return; }
+  if (/^(goodbye|good bye|bye|that s all|that is all|thank you that s all|stop listening|пока|до свидания|это все|все спасибо|до побачення|бувай|це все)$/.test(plain)) { if (all) await hfSet("on"); hfClose(); hfNote = ""; return; }
   if (hfAnswering()) { hfTell("Still answering. Say “stop” to stop it."); return; }
   if (/^(new chat|новый чат|новий чат)$/.test(plain)) { newChat(); return; }
   if (/^(repeat|repeat that|say that again|say again|повтори|повтори это|повтори це)$/.test(plain)) { if (hfLast) hfSay(hfLast, true); return; }
@@ -2430,7 +2334,7 @@ const hfRussianLetters = /[ыэъё]/i;
 const hfNotRussian = text => !hfRussianLetters.test(text) ? text : !/[іїєґ]/i.test(text) ? "" :
   text.split(/(?<=[.!?…])\s+|\n+/).filter(s => !hfRussianLetters.test(s)).join(" ");
 function hfSay(answer, again) {
-  if ((!window.speechSynthesis && !hfEnglish() && !hfUkrainian()) || (!again && store.get("hf:speak") === "off")) return;
+  if ((!window.speechSynthesis && !hfEnglish() && !hfUkrainian()) || (!again && !hfTalks())) return;
   let clean = answer.replace(/```[\s\S]*?```/g, ". ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_#`>|~]/g, "").replace(/\p{Extended_Pictographic}/gu, "").trim();
   if (clean && hfNoRussian()) { clean = hfNotRussian(clean).trim(); if (!clean) { hfTell("That answer is in Russian and is not read out \u2014 it is on the screen"); return; } }
   const lang = hfLangOf(clean);
@@ -2470,21 +2374,37 @@ async function hfStart() {
 function hfStop() {
   if (!hf) return;
   hf.node.onaudioprocess = null; hf.stream.getTracks().forEach(t => t.stop()); hf.ctx.close();
-  hf = null; liveClear(); hfUntil = 0; hfWaiting = null; hfNote = ""; hfHush(); if (!micRec) scopeOff();       // a recording going on keeps its scope
+  hf = null; liveClear(); hfUntil = 0; hfWaiting = null; hfNote = ""; scopeOff();
   post("/api/voice?warm=0", new Blob([]), true).catch(() => {});
 }
-async function hfSet(on) {
-  if (on && (!state || !state.voice)) { $("hfOn").checked = false; return tell("Voice input needs a download: Settings > Models > Downloads."); }
-  store.set("hf", on ? "on" : "");
-  if (on) await hfStart(); else hfStop();
+async function hfSet(mode) {
+  if (mode && (!state || !state.voice)) { $("hfOn").checked = false; return tell("Voice input needs a download: Settings > Models > Downloads."); }
+  const was = hfMode();
+  store.set("hf", mode);
+  if (!mode) hfStop();
+  else if (!hf) await hfStart();
+  if (mode === "all") hfUntil = 0;                      // no window to run out
+  if (hf && was && mode && mode !== was) hfTone(mode === "all" ? [[660, 990], [990, 1480]] : [[988, 740], [740, 440]]);
+  hfLook();
+}
+// talkback: whether answers are read aloud
+function hfTalk(on) {
+  store.set("hf:speak", on ? "" : "off");
+  if (on) hfWarm(); else hfHush();
   hfLook();
 }
 function hfLook() {
-  $("mic").classList.toggle("deaf", !hfOn() && !micRec && !micBusy);
-  const can = !!(state && state.voice) && !(me && me.kind === "guest");
-  $("hfBtn").hidden = !can; $("hfBtn").classList.toggle("on", !!hf); $("hfOn").checked = hfOn();
+  const mode = hfMode(), mic = $("mic"), face = mode === "all" ? "\u25A0" : "\u{1F3A4}";
+  mic.classList.toggle("deaf", !mode); mic.classList.toggle("on", mode === "all");
+  if (mic.textContent !== face) mic.textContent = face;
+  mic.title = { "": "Not listening. Click to listen for “" + hfName() + "”", on: "Listening for “" + hfName() + "”. Click to listen to everything",
+    all: "Listening to everything. Click to stop listening" }[mode] + " (Ctrl+M). Right click chooses the microphone.";
+  const talk = $("hfBtn");
+  talk.hidden = !!(me && me.kind === "guest") || !(window.speechSynthesis || (state && (state.tts || state.tts_en)));
+  talk.classList.toggle("on", hfTalks()); talk.title = hfTalks() ? "Answers are read aloud. Click to turn it off" : "Answers are not read aloud. Click to turn it on";
+  $("hfOn").checked = !!mode; $("hfSpeak").checked = hfTalks();
   const line = $("hfLine"), text = $("hfText");
-  line.hidden = !hf && !micRec;
+  line.hidden = !hf;
   if (line.hidden) return;
   const lang = $("hfLang"), settings = state && state.setup && state.setup.settings;
   lang.hidden = !settings;
@@ -2493,11 +2413,10 @@ function hfLook() {
     lang.value = settings.speech_lang || "auto";
   }
   const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
-  const hearing = !!(micRec || (hf && hf.speech.length));
+  const hearing = !!(hf && hf.speech.length);
   line.classList.toggle("open", !!hfUntil && !hearing);
   line.classList.toggle("hearing", hearing);
   const silent = "No sound from the microphone — right-click the microphone button to choose another";
-  if (micRec) { text.textContent = scopeSilent() ? silent : (micHears && !micHears.heard ? "Waiting for your voice " : "Recording ") + clock((performance.now() - scope.since) / 1000) + " — stops when you stop talking (click to stop now, Esc to cancel)"; return; }
   const left = Math.max(0, Math.round((hfUntil - Date.now()) / 1000));
   if (hfNote && performance.now() > hfNoteUntil) hfNote = "";
   text.textContent = (hf.ctx.state === "suspended" ? "Click anywhere to start listening"
@@ -2506,6 +2425,7 @@ function hfLook() {
     : hf.speech.length ? "Hearing you…"
     : hfWork ? "Reading your words… " + ((performance.now() - hf.readingFrom) / 1000).toFixed(1) + " s"
     : hfAnswering() ? (state.character && state.character.id !== "default" ? state.character.name + " is answering…" : "Answering…") + (chat && chat.used > 30000 ? " (long chat: say “new chat” to get faster answers)" : "")
+    : mode === "all" ? "Listening to everything"
     : hfUntil ? "Listening — " + clock(left)
     : "Waiting for “" + hfName() + "”") + (hfNote ? "  ·  " + hfNote : "");
   line.title = hfNote;
@@ -2518,7 +2438,7 @@ setInterval(() => {
   }
   // a reply has just ended (however its message was sent): the time to go on without the name starts from here
   const busy = hfAnswering();
-  if (hf && hfWas.busy && !busy && hfWas.chat === chatId && store.get("hf:window") !== "name") {
+  if (hf && hfMode() !== "all" && hfWas.busy && !busy && hfWas.chat === chatId && store.get("hf:window") !== "name") {
     if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000; else hfOpen();
   }
   hfWas = { busy, chat: chatId };
@@ -2529,12 +2449,12 @@ setInterval(() => {
 }, 400);
 addEventListener("pointerdown", () => { if (hf && hf.ctx.state === "suspended") hf.ctx.resume(); });
 addEventListener("keydown", e => { if (e.key === "Escape" && hfSpeaking) hfHush(); });
-$("hfBtn").onclick = () => hfSet(!hfOn());
+$("hfBtn").onclick = () => hfTalk(!hfTalks());
 $("hfLang").onchange = act(async () => { await post("/api/settings", { speech_lang: $("hfLang").value }); $("hfLang").blur(); poll(); });
-$("hfLine").onclick = e => { if (e.target === $("hfLang") || micRec) return; if (hfSpeaking) hfHush(); else hfClose(); };
-$("hfOn").onchange = () => hfSet($("hfOn").checked);
+$("hfLine").onclick = e => { if (e.target === $("hfLang")) return; if (hfSpeaking) hfHush(); else hfClose(); };
+$("hfOn").onchange = () => hfSet($("hfOn").checked ? "on" : "");
 $("hfWindow").onchange = () => { store.set("hf:window", $("hfWindow").value); if (hfUntil) hfUntil = Date.now() + hfSeconds() * 1000; };
-$("hfSpeak").onchange = () => { store.set("hf:speak", $("hfSpeak").checked ? "" : "off"); if (!$("hfSpeak").checked) hfHush(); };
+$("hfSpeak").onchange = () => hfTalk($("hfSpeak").checked);
 $("hfVoice").onchange = () => store.set(hfUkrainian() ? "hf:voiceUk" : "hf:voice", $("hfVoice").value);
 $("hfEngine").onchange = () => { hfHush(); store.set("hf:engine", $("hfEngine").value); hfVoices(); hfWarm(); };
 $("hfVoiceEn").onchange = () => { store.set("hf:voiceEn", $("hfVoiceEn").value); hfSay("Hello! This is how I sound.", true); };
