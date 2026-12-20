@@ -1,4 +1,4 @@
-Software by others that comes in this package
+Software by others that comes in this package or that the app downloads for voice
 
 whisper.cpp and ggml (DATA\whisper): Copyright (c) 2023-2026 The ggml authors. MIT licence.
 ONNX Runtime Web (MODEL\liltts\ort*): Copyright (c) Microsoft Corporation. MIT licence.

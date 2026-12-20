@@ -218,8 +218,8 @@ These rules guide a model that can still make mistakes, and the downloaded build
 note that the child can change the character in Settings. The Local API does not use characters.
 
 ## Hands-free talk
-The release ZIP already holds the speech recogniser, the speech detector, the Ukrainian and the English voice (`package.bat` takes them
-from `dist\`, see `LICENSE-third-party.txt`); only the speech model is downloaded on first start.
+The release ZIP holds the app only. The speech recogniser and its model, the speech detector, and the Ukrainian and English
+voices are part of the first-start download (see `LICENSE-third-party.txt`).
 
 With the download "Voice input: speech detector", in hands-free talk and with the microphone button, only a human voice starts, keeps up and ends what you say (Silero VAD, on the
 processor): a barking dog, chimes and knocks are not taken for words. **Only a human voice** in Settings > Characters turns it off.
@@ -230,9 +230,9 @@ check the chat. Say "read it" to hear the whole answer. Ordinary conversation is
 **Voice engine** and **Voice** (Settings > Characters) choose what reads the answers. Automatic gives each character a man's or a
 woman's voice (the `voice:` line in DATA\personas) from the voices Windows has for the language of the answer.
 Ukrainian answers are read by **Ukrainian with emotions**, an engine of its own ([liltts](https://github.com/skypro1111/liltts), the voices Siren and Boyd,
-in the release package): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
+in the download "Spoken answers: Ukrainian voice with emotions"): it runs on the processor inside the app, choosing a mood for each sentence from its words and punctuation; other languages are read by Windows voices. **Windows voices only** in Voice engine switches it off.
 
-**English answers are read by the app's own voices** too (`MODEL\liltts-en`, in the release package, or the download
+**English answers are read by the app's own voices** too (`MODEL\liltts-en`, the download
 "Spoken answers: English voice"): six voices, four women and two men, chosen under **English voice**, where **Windows voice**
 is also offered. They were made with the Voice Trainer in `trainer\` and `trainer\export_voice.py`, from speech made with
 [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), not from recordings of real people. Without the files English is read by a Windows voice.
